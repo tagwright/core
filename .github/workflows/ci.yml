@@ -1,7 +1,9 @@
-# Baseline CI for core: build, vet, and unit tests on the hosted runner. core is
-# a library (the suite's runtime abstraction), so there is no image and no
-# release job here, and no self-hosted leg: the unit suite needs no Docker
-# socket. core has no tagwright module dependencies, so GOPRIVATE is not needed.
+# CI for core on the hosted runner: build, vet, unit tests, the enforceability
+# layer and govulncheck. core is a library (the suite's runtime abstraction),
+# so there is no image and no release job here. The live tests need a Docker
+# socket and a nested Podman, so they run on the self-hosted leg
+# (ci-selfhosted.yml), never here. core has no tagwright module dependencies,
+# so GOPRIVATE is not needed.
 
 name: CI
 
@@ -30,5 +32,30 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Vet (integration tag)
+        run: go vet -tags integration ./...
+
+      - name: Format
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "gofmt would change:" >&2
+            printf '%s\n' "$out" >&2
+            exit 1
+          fi
+
       - name: Test
-        run: go test ./...
+        run: go test -count=1 ./...
+
+      # Enforceability layer (Testing Standard): skip budget, coverage floor,
+      # deadcode run untagged and with -tags integration, the docs/TESTING.md
+      # citation check, LAST-RUN, and the no-replace and SPDX guards with their
+      # negative fixtures. All static or go-test-level, so they run here. See
+      # test/enforce/README.md.
+      - name: Enforceability checks
+        run: test/enforce/run-all.sh
+
+      # Pinned to v1.1.4: @latest requires go 1.26, which the 1.25 line cannot
+      # build. Fails on any reachable advisory.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...

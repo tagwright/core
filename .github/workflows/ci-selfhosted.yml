@@ -1,0 +1,80 @@
+# The live tests as a CI gate (tagwright Testing Standard). They run on the
+# self-hosted tagwright runner (labels tagwright, dind, self-hosted), whose jobs
+# talk to an ISOLATED privileged dind over TLS (DOCKER_HOST, DOCKER_TLS_VERIFY
+# and DOCKER_CERT_PATH are injected by the runner container, not set here),
+# NEVER the production socket.
+#
+# Docker: the tests run on the runner and reach that dind through
+# NewDockerFromEnv. Podman: test/integration/run-podman.sh starts a rootful
+# quay.io/podman/stable inside the same dind (the nested-Podman pattern) and
+# runs the Podman tests against it.
+#
+# Both runs set CORE_ITEST_REQUIRE=1, so an engine the tests cannot reach fails
+# them rather than skipping them, and each run is saved to a file that must hold
+# a `--- PASS:` line for every named test.
+#
+# Trigger discipline (CI Runner page): push and manual only, on org-owned
+# branches, NEVER a fork pull_request, because core is a public repo and a
+# privileged self-hosted runner must never execute outside code. Fork-PR
+# coverage stays on the hosted leg (ci.yml).
+#
+# Reversible: delete this file to remove the self-hosted leg entirely.
+
+name: CI (self-hosted)
+
+on:
+  push:
+    branches: [main]
+  # Manual trigger, so the leg can be re-run from the Actions UI without a code
+  # push (there is no other way to re-run a wedged self-hosted job).
+  workflow_dispatch:
+
+jobs:
+  live:
+    # Must match the runner's LABELS set exactly (tagwright,dind,self-hosted);
+    # a label the runner does not carry leaves the job Queued forever.
+    runs-on: [self-hosted, tagwright, dind]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prove the isolated dind is reachable over TLS
+        # A green here is the proof the job reached its scratch dind over
+        # DOCKER_HOST/TLS (there is no host socket to fall back to).
+        run: |
+          docker version
+          docker info
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+
+      - name: Docker live tests
+        env:
+          CORE_ITEST_REQUIRE: '1'
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/docker-live.log"
+          status=0
+          go test -tags integration -count=1 -timeout 8m -v ./runtime \
+            -run '^Test(ProvisionerDockerRoundTrip|EngineReadsDockerLive)$' \
+            > "$log" 2>&1 || status=$?
+          cat "$log"
+          [ "$status" -eq 0 ] || { echo "go test exited $status" >&2; exit 1; }
+          # Read the saved file, not a pipe into grep -q, which can fail under
+          # pipefail when grep closes the pipe early.
+          for t in ProvisionerDockerRoundTrip EngineReadsDockerLive; do
+            if grep -E "^--- PASS: Test$t \(" "$log" >/dev/null; then
+              echo "found: --- PASS: Test$t"
+            else
+              echo "missing: --- PASS: Test$t" >&2
+              exit 1
+            fi
+          done
+
+      - name: Podman live tests (nested Podman in the dind)
+        # run-podman.sh sets CORE_ITEST_REQUIRE=1 itself, runs
+        # ^Test(ProvisionerPodmanRoundTrip|EngineReadsPodmanLive)$ the same way
+        # and fails unless each has a PASS line.
+        run: test/integration/run-podman.sh
