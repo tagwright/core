@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 )
 
@@ -378,7 +377,7 @@ func TestStatsMissingContainerIsNotFound(t *testing.T) {
 			if err == nil {
 				t.Fatalf("want an error, got %#v", s)
 			}
-			if !cerrdefs.IsNotFound(err) {
+			if !IsNotFound(err) {
 				t.Fatalf("error %v is not a not-found", err)
 			}
 			if !reflect.DeepEqual(s, Stats{}) {

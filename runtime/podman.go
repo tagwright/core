@@ -81,6 +81,10 @@ var _ Provisioner = (*PodmanRuntime)(nil)
 // StatsReader capability, via engineClient.Stats.
 var _ StatsReader = (*PodmanRuntime)(nil)
 
+// compile-time assertion that the adapter also satisfies the optional
+// VersionReader capability, via engineClient.Version.
+var _ VersionReader = (*PodmanRuntime)(nil)
+
 // defaultPodmanSocket returns the conventional Podman API socket path for
 // the process's own privilege level, matching the defaults podman-remote
 // itself documents: the rootless per-user socket when running unprivileged,

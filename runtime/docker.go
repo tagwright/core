@@ -3,6 +3,12 @@
 
 package runtime
 
+import (
+	"fmt"
+
+	"github.com/moby/moby/client"
+)
+
 // Compose label keys Docker attaches to a container that a compose file
 // brought up. Their presence (and value) is how a consumer recovers the
 // project/service grouping without parsing any compose YAML itself.
@@ -43,6 +49,37 @@ func NewDocker(socket string) *DockerRuntime {
 	}}
 }
 
+// NewDockerFromEnv returns a Docker adapter configured from the environment,
+// the way the docker CLI and docker-py's from_env are. It reads DOCKER_HOST,
+// DOCKER_TLS_VERIFY, DOCKER_CERT_PATH (which holds ca.pem, cert.pem and
+// key.pem) and DOCKER_API_VERSION once, at construction, through the moby
+// client's own environment handling, and touches no network. The client it
+// builds serves every later call, including calls after Close, so changing the
+// environment afterwards has no effect. With every variable unset it reaches
+// /var/run/docker.sock, as NewDocker("") does.
+//
+// A malformed DOCKER_HOST, an unparseable DOCKER_API_VERSION or an unreadable
+// certificate directory returns a nil runtime and an error starting
+// "runtime/docker: new client from environment:". An engine that cannot be reached is not an error here: it
+// surfaces on the first call that needs it.
+//
+// core does not set these variables and does not change how the moby client
+// reads them. DOCKER_CERT_PATH without DOCKER_TLS_VERIFY presents the client
+// certificate but does not verify the server. DOCKER_TLS_VERIFY without
+// DOCKER_CERT_PATH configures no TLS at all. Set both for a verified TLS host.
+// DOCKER_API_VERSION pins the API version and turns negotiation off.
+func NewDockerFromEnv() (*DockerRuntime, error) {
+	cli, err := client.New(client.FromEnv)
+	if err != nil {
+		return nil, fmt.Errorf("runtime/docker: new client from environment: %w", err)
+	}
+	return &DockerRuntime{engineClient: &engineClient{
+		engine:   "docker",
+		identity: dockerComposeIdentity,
+		prebuilt: cli,
+	}}, nil
+}
+
 // compile-time assertion that the adapter satisfies the interface.
 var _ Runtime = (*DockerRuntime)(nil)
 
@@ -59,6 +96,10 @@ var _ Provisioner = (*DockerRuntime)(nil)
 // compile-time assertion that the adapter also satisfies the optional
 // StatsReader capability, via engineClient.Stats.
 var _ StatsReader = (*DockerRuntime)(nil)
+
+// compile-time assertion that the adapter also satisfies the optional
+// VersionReader capability, via engineClient.Version.
+var _ VersionReader = (*DockerRuntime)(nil)
 
 // dockerComposeIdentity resolves compose project/service names from
 // Docker's own com.docker.compose.* labels.

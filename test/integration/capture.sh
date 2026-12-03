@@ -414,6 +414,11 @@ stats_malformed.json
   Negative fixture for the stats fail-closed tests (runtime/stats_test.go),
   written by hand and not captured from any engine. A stats body cut off
   mid-object, so it is not valid JSON.
+
+version_malformed.json
+  Negative fixture for the version fail-closed tests (runtime/version_test.go),
+  written by hand and not captured from any engine. A /version body cut off
+  mid-object, so it is not valid JSON.
 EOF
 } >"$TESTDATA/PROVENANCE.txt"
 

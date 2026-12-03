@@ -54,6 +54,13 @@ type engineClient struct {
 	// labels.
 	identity composeIdentityFunc
 
+	// prebuilt, when set, is a client built at construction (from the
+	// environment). clientFor adopts it instead of building one from socket,
+	// and adopts it again after Close, since socket is empty for such a
+	// runtime. The moby client stays usable after its Close, which only closes
+	// idle connections.
+	prebuilt *client.Client
+
 	mu     sync.Mutex
 	client *client.Client
 }
@@ -67,6 +74,10 @@ func (e *engineClient) clientFor() (*client.Client, error) {
 	defer e.mu.Unlock()
 
 	if e.client != nil {
+		return e.client, nil
+	}
+	if e.prebuilt != nil {
+		e.client = e.prebuilt
 		return e.client, nil
 	}
 
@@ -125,6 +136,21 @@ func (e *engineClient) List(ctx context.Context) ([]Container, error) {
 		})
 	}
 	return out, nil
+}
+
+// Version asks the engine for its version. A successful call is the
+// reachability probe, so there is no separate ping.
+func (e *engineClient) Version(ctx context.Context) (EngineVersion, error) {
+	cli, err := e.clientFor()
+	if err != nil {
+		return EngineVersion{}, err
+	}
+
+	v, err := cli.ServerVersion(ctx, client.ServerVersionOptions{})
+	if err != nil {
+		return EngineVersion{}, fmt.Errorf("runtime/%s: engine version: %w", e.engine, err)
+	}
+	return EngineVersion{Version: v.Version, APIVersion: v.APIVersion}, nil
 }
 
 // Stats returns one stats sample for a container, taken at once.
@@ -633,7 +659,9 @@ func (e *engineClient) Watch(ctx context.Context) (<-chan Event, <-chan error) {
 // Stdout streams the command's standard output as it is produced, which
 // matters because the caller pipes a live dump into restic --stdin rather
 // than buffering it. Standard error is captured separately and folded into
-// the error Wait returns on a non-zero exit.
+// the error Wait returns on a non-zero exit, unless spec.CombinedOutput is
+// set, in which case it is interleaved into Stdout in arrival order and the
+// error carries no stderr text.
 //
 // When spec.Stdin is non-nil (a stream-restore piping a dump into the
 // restoring process) it is attached to the command's standard input and
@@ -681,11 +709,17 @@ func (e *engineClient) Exec(ctx context.Context, id string, spec ExecSpec) (*Exe
 	// The engine multiplexes stdout and stderr onto one stream when the exec
 	// was not created with a TTY. stdcopy demultiplexes it as it arrives, so
 	// stdout keeps flowing to the pipe reader instead of waiting for the
-	// command to finish.
+	// command to finish. With CombinedOutput both streams go to the one pipe
+	// writer, in the order the frames arrive (StdCopy is a single loop, so the
+	// two never write at once).
+	var errDest io.Writer = &stderrBuf
+	if spec.CombinedOutput {
+		errDest = stdoutW
+	}
 	go func() {
 		defer close(done)
 		defer attach.Close()
-		_, copyErr := stdcopy.StdCopy(stdoutW, &stderrBuf, attach.Reader)
+		_, copyErr := stdcopy.StdCopy(stdoutW, errDest, attach.Reader)
 		stdoutW.CloseWithError(copyErr)
 	}()
 
@@ -698,6 +732,10 @@ func (e *engineClient) Exec(ctx context.Context, id string, spec ExecSpec) (*Exe
 			return 0, fmt.Errorf("runtime/%s: exec inspect on %s: %w", e.engine, id, err)
 		}
 
+		if inspect.ExitCode != 0 && spec.CombinedOutput {
+			return inspect.ExitCode, fmt.Errorf("runtime/%s: exec %v on %s exited %d",
+				e.engine, cmd, id, inspect.ExitCode)
+		}
 		if inspect.ExitCode != 0 {
 			return inspect.ExitCode, fmt.Errorf("runtime/%s: exec %v on %s exited %d: %s",
 				e.engine, cmd, id, inspect.ExitCode, strings.TrimSpace(stderrBuf.String()))

@@ -22,6 +22,8 @@ import (
 	"io"
 	"net/netip"
 	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
 )
 
 // ErrNotImplemented is returned by adapter methods that are not wired up yet.
@@ -98,6 +100,42 @@ type NetworkInspector interface {
 // DockerRuntime and PodmanRuntime both satisfy StatsReader.
 type StatsReader interface {
 	Stats(ctx context.Context, id string) (Stats, error)
+}
+
+// VersionReader is an optional capability a Runtime implementation may satisfy
+// in addition to Runtime, kept separate so adding it never breaks an existing
+// implementation of Runtime. A consumer type-asserts the value a constructor
+// returned to VersionReader.
+//
+// Version asks the engine for its version (GET /version). It is also the
+// reachability probe: there is no separate Ping, and a successful Version means
+// the engine answered. An engine that cannot be reached, or whose answer does
+// not decode, is an error, never an empty EngineVersion with a nil error.
+//
+// DockerRuntime and PodmanRuntime both satisfy VersionReader.
+type VersionReader interface {
+	Version(ctx context.Context) (EngineVersion, error)
+}
+
+// EngineVersion is what an engine reports about itself. Both fields are the
+// engine's own text, unparsed.
+type EngineVersion struct {
+	// Version is the engine's version: the Docker Engine version, or the
+	// Podman version on Podman.
+	Version string
+	// APIVersion is the version of the engine API the engine speaks: Docker's
+	// API version, or Podman's compat API version (not the Podman version).
+	APIVersion string
+}
+
+// IsNotFound reports whether err, or any error it wraps, is the engine's
+// answer that the thing asked for does not exist (an HTTP 404). It is true for
+// an Inspect, Stats or Exec on a container that is gone, which is how a caller
+// that listed containers tells "removed since the list" from a real failure.
+// It is false for a nil error, for an engine error of any other kind, for an
+// unreachable socket and for a context deadline.
+func IsNotFound(err error) bool {
+	return cerrdefs.IsNotFound(err)
 }
 
 // Stats is the normalized view of one stats sample. Values are the engine's raw
@@ -409,10 +447,21 @@ type ExecSpec struct {
 	// behaves exactly as it always has, so this field is backward compatible
 	// with every existing caller.
 	Stdin io.Reader
+
+	// CombinedOutput, when true, makes ExecHandle.Stdout carry the command's
+	// standard output and standard error interleaved, in the order the engine's
+	// frames arrive, and Wait's error on a non-zero exit then carries no
+	// stderr text. When false, which is the zero value, Exec behaves exactly as
+	// it always has: Stdout is standard output only and standard error goes
+	// into Wait's error.
+	CombinedOutput bool
 }
 
 // ExecHandle is a running exec. The caller reads Stdout to completion, then
-// calls Wait to learn the exit code. Stderr is captured separately for logging.
+// calls Wait to learn the exit code. Unless ExecSpec.CombinedOutput was set,
+// Stderr is captured separately and returned in the error Wait gives on a
+// non-zero exit. With CombinedOutput, Stderr is interleaved into Stdout and
+// that error carries no stderr text.
 type ExecHandle struct {
 	Stdout io.Reader
 	Wait   func() (exitCode int, err error)
