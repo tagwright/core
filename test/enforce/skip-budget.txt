@@ -1,0 +1,20 @@
+# Skip budget for core (Testing Standard enforceability layer).
+#
+# INTEGRATION_SKIP_BUDGET is the most t.Skip/t.Skipf/t.SkipNow calls allowed in
+# //go:build integration test files. These are the ALLOWED resource-absent
+# skips: each skips cleanly when its engine is absent and runs for real under
+# test/integration/run-docker.sh and run-podman.sh, which set
+# CORE_ITEST_REQUIRE=1 so an absent engine fails there instead of skipping.
+# This number is a ratchet: removing a skip never breaks the build. Raising it
+# is a reviewed change that must name the new resource-absent skip it admits.
+#
+# Skips in NON-integration test files (the always-run `go test ./...` leg) are
+# banned outright, budget 0, enforced by the script with no entry here: that leg
+# has no absent resource to justify a skip, so a skip there is skip-to-get-green.
+#
+# The 2 integration-leg skips, both in runtime/live_helpers_test.go:
+#   the Docker helper  (skips when no Docker socket or DOCKER_HOST is found)
+#   the Podman helper  (skips when no Podman compat socket is found)
+# Every live test takes its engine from one of those two helpers, so they are
+# the only skip sites in the integration leg.
+INTEGRATION_SKIP_BUDGET=2

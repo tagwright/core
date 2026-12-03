@@ -1,0 +1,30 @@
+# Statement-coverage floors for core (Testing Standard enforceability layer).
+# Format: "<package> <floor-percent>", one per line, blank lines and #-comments
+# ignored. A package is repo-relative and tested as exactly that package. A path
+# of "." is the flat root package.
+#
+# core is a LIBRARY (module github.com/tagwright/core, no main package), so there
+# is no daemon wiring to floor. The standard's "a library owes its own coverage,
+# not just its consumers'" rule applies instead: floor the library's own
+# packages at their measured coverage.
+#
+#   runtime              the Runtime interface, the Docker and Podman adapters,
+#                        the mappings and the capability interfaces. The
+#                        always-run leg, so the live-only paths (the real
+#                        engine round-trips under //go:build integration) are
+#                        not counted here.
+#   runtime/runtimetest  the shipped fake Runtime, Provisioner and Clock that
+#                        consumers test against, floored so its own tests keep
+#                        it exercised.
+#
+# This is a ratchet: a floor may only RISE. Raise a number when coverage climbs
+# so a later regression trips the gate; never lower one to make a regression
+# pass (that is the "never weaken a gate" rule the standard forbids).
+#
+# Baselines measured 2026-12-03 on golang:1.25 (go1.25.14) with
+# `go test -count=1 -cover`, floored to a whole percent at or below the
+# measured value to absorb toolchain rounding:
+#   runtime              measured 56.2%
+#   runtime/runtimetest  measured 96.0%
+runtime 56
+runtime/runtimetest 96

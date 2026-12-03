@@ -78,6 +78,32 @@ host runtime. To reproduce, reach a Podman compat socket into the test container
 `/run/podman/podman.sock`) and run
 `go test ./runtime -run TestProvisionerPodmanRoundTrip -v`.
 
+## Level 3 guards and the enforceability layer
+
+`test/enforce/run-all.sh` runs the gates below on every CI. Each guard with a
+committed negative fixture is also run on that fixture and must fail.
+
+- `test/enforce/check-no-replace.sh`: no `replace` directive in a pushed
+  `go.mod`. Proven, with the negative fixture `test/enforce/testdata/replace/go.mod`.
+- `test/enforce/check-spdx.sh`: an SPDX header on every `*.go` and `*.sh`
+  file outside `testdata/`. Proven, with the negative fixtures
+  `test/enforce/testdata/spdx/missing.go`, `late.go` and `wrongid.go`.
+- The internal codename absent from every public file: untested at Level 3. A
+  committed test or fixture would have to contain the codename, which would
+  publish it in this public repo, so there is no committed check for it. This is
+  a tracked debt, and the mechanism is open.
+- `test/enforce/check-skip-budget.sh`: no skip in the always-run leg, and at
+  most the two engine-absent skips in `runtime/live_helpers_test.go` in the
+  integration leg.
+- `test/enforce/check-wiring-coverage.sh`: a coverage floor on `runtime` and
+  `runtime/runtimetest` that may only rise.
+- `test/enforce/check-deadcode.sh`: `deadcode -test`, untagged and with
+  `-tags integration`, no allowlist.
+- `test/enforce/check-testing-doc.sh`: every test and path this document cites
+  exists in the tree.
+- `test/enforce/check-last-run.sh`: `test/integration/LAST-RUN` is well formed.
+  Both engines' live tests are CI-gated, so it records `operator_run: none`.
+
 ## Public API stability
 
 The exported surface is unchanged across this migration. A clean-room consumer
