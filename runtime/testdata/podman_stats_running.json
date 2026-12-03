@@ -1,0 +1,65 @@
+{
+  "read": "2026-12-03T21:46:32.922057541Z",
+  "preread": "0001-01-01T00:00:00Z",
+  "pids_stats": {
+    "current": 1
+  },
+  "blkio_stats": {
+    "io_service_bytes_recursive": [],
+    "io_serviced_recursive": null,
+    "io_queue_recursive": null,
+    "io_service_time_recursive": null,
+    "io_wait_time_recursive": null,
+    "io_merged_recursive": null,
+    "io_time_recursive": null,
+    "sectors_recursive": null
+  },
+  "num_procs": 0,
+  "storage_stats": {},
+  "cpu_stats": {
+    "cpu_usage": {
+      "total_usage": 17775000,
+      "usage_in_kernelmode": 16787,
+      "usage_in_usermode": 17758213
+    },
+    "system_cpu_usage": 1519412000,
+    "online_cpus": 12,
+    "cpu": 0,
+    "throttling_data": {
+      "periods": 0,
+      "throttled_periods": 0,
+      "throttled_time": 0
+    }
+  },
+  "precpu_stats": {
+    "cpu_usage": {
+      "total_usage": 0,
+      "usage_in_kernelmode": 0,
+      "usage_in_usermode": 0
+    },
+    "cpu": 0,
+    "throttling_data": {
+      "periods": 0,
+      "throttled_periods": 0,
+      "throttled_time": 0
+    }
+  },
+  "memory_stats": {
+    "usage": 1536000,
+    "limit": 29314371584
+  },
+  "name": "core-itest-running",
+  "id": "747f1b5ad5abb97f3b05c633f604c89c79b1bd587c8533bad9bf218148624eae",
+  "networks": {
+    "eth0": {
+      "rx_bytes": 3638,
+      "rx_packets": 45,
+      "rx_errors": 0,
+      "rx_dropped": 0,
+      "tx_bytes": 698,
+      "tx_packets": 9,
+      "tx_errors": 0,
+      "tx_dropped": 0
+    }
+  }
+}

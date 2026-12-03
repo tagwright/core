@@ -1,0 +1,10 @@
+{
+  "ServerVersion": "29.10.1",
+  "CgroupVersion": "2",
+  "CgroupDriver": "cgroupfs",
+  "SecurityOptions": [
+    "name=apparmor,profile=default",
+    "name=seccomp,profile=builtin",
+    "name=cgroupns"
+  ]
+}

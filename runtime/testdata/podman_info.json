@@ -1,0 +1,8 @@
+{
+  "ServerVersion": "5.8.4",
+  "CgroupVersion": "2",
+  "CgroupDriver": "cgroupfs",
+  "SecurityOptions": [
+    "name=seccomp,profile=default"
+  ]
+}

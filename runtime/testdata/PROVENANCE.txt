@@ -1,0 +1,156 @@
+Provenance of the fixtures in runtime/testdata/. JSON carries no comment, so
+this file is where each one's origin is recorded.
+
+test/integration/capture.sh writes this file. Re-run the script rather than
+editing it. The last section, on the fixtures the script does not produce, is
+fixed text in the script.
+
+Invocation: test/integration/capture.sh
+Captured: 2026-12-03T21:45:49Z
+Docker engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs)
+Podman engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs)
+Images:
+  docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+    (privileged, DOCKER_TLS_CERTDIR empty, unix socket only)
+  quay.io/podman/stable:v5.8.4@sha256:3c99be9108dacd2b25d2f343c91386abd14a5ceaca68aa3e8d7f6ee2ebd50a16
+    (privileged, run as root, so rootful. lib.sh removes the image's
+    containers.conf namespace and cgroup lines, so containers get Podman's
+    defaults, and delegates the cgroup controllers.)
+  curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93 (every request)
+  ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486 (formatting)
+  fixture containers: alpine:3.20, sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc on Docker, sha256:bf8527eb54c3680e728d5b4b383a8ba730d72dae7236fbc8dff97ed6b224a731 on Podman
+Fixture containers run with no memory limit, so memory_stats.limit is what each
+engine reports for an unlimited container. The engine containers themselves run
+under a 4 GiB cap, which that figure does not reflect.
+
+Format: each body is the engine's response re-indented by jq, with number
+literals kept as sent. Two edits: in *_version.json every KernelVersion reads
+"redacted" (the host's kernel), and *_info.json and podman_libpod_info.json
+hold only the keys named on their entries. A request that failed has its error
+body saved, and its status is on the entry.
+
+Fixtures:
+
+docker_version.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/version -> 200 application/json (0.004014s)
+  observed: Version="29.10.1" ApiVersion="1.57" MinAPIVersion="1.40"
+docker_info.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/info -> 200 application/json (0.005919s)
+  observed: projection {ServerVersion, CgroupVersion, CgroupDriver, SecurityOptions}: CgroupVersion="2" CgroupDriver="cgroupfs" SecurityOptions=["name=apparmor,profile=default","name=seccomp,profile=builtin","name=cgroupns"]
+docker_inspect_health_pending.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-health-pending/json -> 200 application/json (0.000587s)
+  observed: State.Status=running State.StartedAt="2026-12-03T21:45:54.144132458Z" State.Error="" State.ExitCode=0 Health={Status="starting" Log=0 entries} HostConfig.AutoRemove=false
+docker_inspect_failedstart.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-failedstart/json -> 200 application/json (0.000514s)
+  observed: start returned 400 "failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"core-itest-no-such-command\": executable file not found in $PATH"; inspect: State.Status=created State.StartedAt="0001-01-01T00:00:00Z" State.Error="failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"core-itest-no-such-command\": executable file not found in $PATH" State.ExitCode=127 Health=absent HostConfig.AutoRemove=false
+docker_inspect_created.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-created/json -> 200 application/json (0.000467s)
+  observed: State.Status=created State.StartedAt="0001-01-01T00:00:00Z" State.Error="" State.ExitCode=0 Health=absent HostConfig.AutoRemove=false
+docker_inspect_stopped.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-stopped/json -> 200 application/json (0.000586s)
+  observed: State.Status=exited State.StartedAt="2026-12-03T21:45:54.831414513Z" State.Error="" State.ExitCode=137 Health=absent HostConfig.AutoRemove=false
+docker_stats_stopped.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-stopped/stats?one-shot=true&stream=false -> 200 application/json (0.000451s)
+  observed: a sample under HTTP 200: read=0001-01-01T00:00:00Z preread="0001-01-01T00:00:00Z" cpu_usage.total_usage=0 system_cpu_usage=null online_cpus=null percpu_usage=absent memory_stats.usage=null memory_stats.limit=null memory_stats.stats=absent precpu_stats={"cpu_usage":{"total_usage":0,"usage_in_kernelmode":0,"usage_in_usermode":0},"throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}} networks=absent blkio io_service_bytes_recursive=null
+docker_inspect_health_probed.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-health/json -> 200 application/json (0.000467s)
+  observed: a probe ran on its own within 1s; State.Status=running State.StartedAt="2026-12-03T21:45:54.311655255Z" State.Error="" State.ExitCode=0 Health={Status="unhealthy" Log=5 entries} HostConfig.AutoRemove=false; last probe: ExitCode=1 Output="core-itest-probe-output\n" Start=2026-12-03T21:46:00.647609844Z End=2026-12-03T21:46:00.690796966Z
+docker_inspect_autoremove.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-autoremove/json -> 200 application/json (0.000486s)
+  observed: created with HostConfig.AutoRemove true; State.Status=running State.StartedAt="2026-12-03T21:45:54.659315119Z" State.Error="" State.ExitCode=0 Health=absent HostConfig.AutoRemove=true
+docker_inspect_running.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-running/json -> 200 application/json (0.000593s)
+  observed: State.Status=running State.StartedAt="2026-12-03T21:45:54.483269329Z" State.Error="" State.ExitCode=0 Health=absent HostConfig.AutoRemove=false
+docker_stats_running.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-running/stats?one-shot=true&stream=false -> 200 application/json (0.002271s)
+  observed: read=2026-12-03T21:46:03.219031274Z preread="0001-01-01T00:00:00Z" cpu_usage.total_usage=43180000 system_cpu_usage=19951036470000000 online_cpus=12 percpu_usage=absent memory_stats.usage=9015296 memory_stats.limit=29314371584 memory_stats.stats=keys ["inactive_file"] of 31 precpu_stats={"cpu_usage":{"total_usage":0,"usage_in_kernelmode":0,"usage_in_usermode":0},"throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}} networks=["eth0"] blkio io_service_bytes_recursive=["read","write"]
+docker_inspect_missing.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-missing/json -> 404 application/json (0.000455s)
+  observed: message="No such container: core-itest-missing"
+docker_stats_missing.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.56/containers/core-itest-missing/stats?one-shot=true&stream=false -> 404 application/json (0.000388s)
+  observed: message="No such container: core-itest-missing"
+docker_exec_create_missing.json
+  engine: Docker Engine 29.10.1, API 1.57 (min 1.40), requests at /v1.56, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: POST /v1.56/containers/core-itest-missing/exec -> 404 application/json (0.000487s)
+  observed: message="No such container: core-itest-missing"
+podman_version.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/version -> 200 application/json (0.083753s)
+  observed: Version="5.8.4" ApiVersion="1.44" MinAPIVersion="1.24"
+podman_info.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/info -> 200 application/json (0.086726s)
+  observed: projection {ServerVersion, CgroupVersion, CgroupDriver, SecurityOptions}: CgroupVersion="2" CgroupDriver="cgroupfs" SecurityOptions=["name=seccomp,profile=default"]
+podman_libpod_info.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v5.0.0/libpod/info -> 200 application/json (0.085591s)
+  observed: projection {host.cgroupVersion, host.cgroupManager, host.security.rootless, version}: host.cgroupVersion="v2" host.security.rootless=false
+podman_inspect_health_pending.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-health-pending/json -> 200 application/json (0.004307s)
+  observed: State.Status=running State.StartedAt="2026-12-03T21:46:10.657545133Z" State.Error="" State.ExitCode=0 Health={Status="starting" Log=null} HostConfig.AutoRemove=false
+podman_inspect_failedstart.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-failedstart/json -> 200 application/json (0.002216s)
+  observed: start returned 500 "crun: executable file `core-itest-no-such-command` not found in $PATH: No such file or directory: OCI runtime attempted to invoke a command that was not found"; inspect: State.Status=created State.StartedAt="0001-01-01T00:00:00Z" State.Error="crun: executable file `core-itest-no-such-command` not found in $PATH: No such file or directory: OCI runtime attempted to invoke a command that was not found" State.ExitCode=0 Health=absent HostConfig.AutoRemove=false
+podman_inspect_created.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-created/json -> 200 application/json (0.002433s)
+  observed: State.Status=created State.StartedAt="0001-01-01T00:00:00Z" State.Error="" State.ExitCode=0 Health=absent HostConfig.AutoRemove=false
+podman_inspect_stopped.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-stopped/json -> 200 application/json (0.002962s)
+  observed: State.Status=exited State.StartedAt="2026-12-03T21:46:11.176918919Z" State.Error="" State.ExitCode=137 Health=absent HostConfig.AutoRemove=false
+podman_stats_stopped.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-stopped/stats?one-shot=true&stream=false -> 200 no content type (0.000970s)
+  observed: an error body under HTTP 200: message="container is stopped"
+podman_inspect_health_probed.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-health/json -> 200 application/json (0.002167s)
+  observed: no probe ran on its own in 10s, so one ran with podman healthcheck run (it printed "unhealthy"); State.Status=running State.StartedAt="2026-12-03T21:46:10.783831959Z" State.Error="" State.ExitCode=0 Health={Status="unhealthy" Log=1 entries} HostConfig.AutoRemove=false; last probe: ExitCode=1 Output="core-itest-probe-output\n" Start=2026-12-03T21:46:30.309047569Z End=2026-12-03T21:46:30.347039221Z
+podman_inspect_autoremove.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-autoremove/json -> 200 application/json (0.003013s)
+  observed: created with HostConfig.AutoRemove true; State.Status=running State.StartedAt="2026-12-03T21:46:11.038381403Z" State.Error="" State.ExitCode=0 Health=absent HostConfig.AutoRemove=true
+podman_inspect_running.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-running/json -> 200 application/json (0.002208s)
+  observed: State.Status=running State.StartedAt="2026-12-03T21:46:10.904233725Z" State.Error="" State.ExitCode=0 Health=absent HostConfig.AutoRemove=false
+podman_stats_running.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-running/stats?one-shot=true&stream=false -> 200 no content type (0.003228s)
+  observed: read=2026-12-03T21:46:32.922057541Z preread="0001-01-01T00:00:00Z" cpu_usage.total_usage=17775000 system_cpu_usage=1519412000 online_cpus=12 percpu_usage=absent memory_stats.usage=1536000 memory_stats.limit=29314371584 memory_stats.stats=absent precpu_stats={"cpu_usage":{"total_usage":0,"usage_in_kernelmode":0,"usage_in_usermode":0},"cpu":0,"throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}} networks=["eth0"] blkio io_service_bytes_recursive=[]
+podman_inspect_missing.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-missing/json -> 404 application/json (0.000490s)
+  observed: message="no container with name or ID \"core-itest-missing\" found: no such container"
+podman_stats_missing.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: GET /v1.44/containers/core-itest-missing/stats?one-shot=true&stream=false -> 404 application/json (0.000516s)
+  observed: message="no container with name or ID \"core-itest-missing\" found: no such container"
+podman_exec_create_missing.json
+  engine: Podman 5.8.4, compat API 1.44 (min 1.24), requests at /v1.44, rootful, cgroup v2 (cgroupfs), captured 2026-12-03 by test/integration/capture.sh
+  request: POST /v1.44/containers/core-itest-missing/exec -> 404 application/json (0.000857s)
+  observed: message="no container with name or ID \"core-itest-missing\" found: no such container"
+
+Not written by capture.sh:
+
+podman_container_inspect.json, podman_containers_list.json, podman_networks_list.json
+  Added with the v0.9.0 Podman decode tests (runtime/podman_fixture_test.go) as
+  Podman compat-API responses. No engine version, rootful or rootless mode,
+  cgroup version or capture date was recorded with them.

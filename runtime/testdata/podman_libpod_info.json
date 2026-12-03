@@ -1,0 +1,13 @@
+{
+  "host": {
+    "cgroupVersion": "v2",
+    "cgroupManager": "cgroupfs",
+    "security": {
+      "rootless": false
+    }
+  },
+  "version": {
+    "Version": "5.8.4",
+    "APIVersion": "5.8.4"
+  }
+}
