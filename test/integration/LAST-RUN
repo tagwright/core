@@ -1,0 +1,28 @@
+# Live integration harness attestation (tagwright Testing Standard).
+#
+# This file records the last full run of core's live harness. Both engines'
+# live tests are CI-gated: ci-selfhosted.yml runs the Docker tests against the
+# runner's isolated dind and run-podman.sh against a nested Podman, on every
+# push to main. Their run lines here are therefore informational. The
+# load-bearing rows would be an operator-run bucket (paths that can only be
+# exercised against a real external service), which core does not have, so
+# operator_run is none. Were one ever added, the release job would assert `sha`
+# below equals the tagged commit exactly (test/enforce/check-last-run.sh).
+#
+# Regenerate by hand after a live run: set sha and date to the commit and day
+# of the run, and replace the run lines.
+
+sha: 4518b0b1868330bc796b157b30d011afbb7e1420
+date: 2026-12-03
+harness: run-docker.sh, run-podman.sh
+
+# Informational run lines (CI-gated, see above). The sha is the commit the run
+# was made on. Only this file differs between that tree and the commit that
+# records it.
+run: test/integration/run-docker.sh: PASS (TestProvisionerDockerRoundTrip, TestEngineReadsDockerLive)
+run: test/integration/run-podman.sh: PASS (TestProvisionerPodmanRoundTrip, TestEngineReadsPodmanLive)
+
+# Operator-run bucket (permanent-exempt: real external services only). Empty
+# for core: every scenario drives a throwaway engine (the dind, the nested
+# Podman) and is CI-gated.
+operator_run: none
