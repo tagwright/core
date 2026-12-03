@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
@@ -174,6 +175,11 @@ func (e *engineClient) Inspect(ctx context.Context, id string) (Container, error
 	}
 	restartPolicy := restartPolicyName(info.HostConfig)
 
+	extras, err := mapInspectExtras(info.State, info.HostConfig)
+	if err != nil {
+		return Container{}, fmt.Errorf("runtime/%s: inspect container %s: %w", e.engine, id, err)
+	}
+
 	mounts := make([]Mount, 0, len(info.Mounts))
 	for _, m := range info.Mounts {
 		mounts = append(mounts, mapMountPoint(m))
@@ -199,6 +205,10 @@ func (e *engineClient) Inspect(ctx context.Context, id string) (Container, error
 		LogDriver:     logDriver,
 		Env:           env,
 		Health:        health,
+		HealthLog:     extras.HealthLog,
+		StartedAt:     extras.StartedAt,
+		StateError:    extras.StateError,
+		AutoRemove:    extras.AutoRemove,
 		Networks:      networks,
 		Ports:         ports,
 		RestartPolicy: restartPolicy,
@@ -208,6 +218,59 @@ func (e *engineClient) Inspect(ctx context.Context, id string) (Container, error
 		// present, so it needs no nil guard.
 		RestartCount: info.RestartCount,
 	}, nil
+}
+
+// inspectExtras holds the Inspect fields read off State and HostConfig that
+// carry more than a plain string: the lifecycle and health reads.
+type inspectExtras struct {
+	StartedAt  time.Time
+	StateError string
+	HealthLog  []HealthProbe
+	AutoRemove bool
+}
+
+// mapInspectExtras maps StartedAt, StateError, HealthLog and AutoRemove off an
+// inspect response's State and HostConfig, each of which may be nil, as may
+// State.Health and the entries of Health.Log. It does no I/O. An empty
+// StartedAt and the engine's zero time map to the zero time.Time, and a
+// non-empty value that does not parse as RFC 3339 is an error naming
+// State.StartedAt, so malformed daemon data fails the call rather than reading
+// as "never started". A nil entry in Health.Log is skipped, and the result is
+// nil when no entry remains.
+func mapInspectExtras(state *container.State, hc *container.HostConfig) (inspectExtras, error) {
+	var out inspectExtras
+	if hc != nil {
+		out.AutoRemove = hc.AutoRemove
+	}
+	if state == nil {
+		return out, nil
+	}
+	if state.StartedAt != "" {
+		t, err := time.Parse(time.RFC3339Nano, state.StartedAt)
+		if err != nil {
+			return inspectExtras{}, fmt.Errorf("parse State.StartedAt %q: %w", state.StartedAt, err)
+		}
+		// The engine's 0001-01-01T00:00:00Z parses to the zero time, which
+		// is what a never-started container reads as.
+		if !t.IsZero() {
+			out.StartedAt = t
+		}
+	}
+	out.StateError = state.Error
+	if state.Health != nil {
+		for _, r := range state.Health.Log {
+			if r == nil {
+				continue
+			}
+			out.HealthLog = append(out.HealthLog, HealthProbe{
+				Start:    r.Start,
+				End:      r.End,
+				ExitCode: r.ExitCode,
+				Output:   r.Output,
+			})
+		}
+	}
+	return out, nil
 }
 
 // restartPolicyName reads the configured restart-policy name off an inspect

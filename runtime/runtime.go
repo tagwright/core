@@ -21,6 +21,7 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"time"
 )
 
 // ErrNotImplemented is returned by adapter methods that are not wired up yet.
@@ -169,8 +170,41 @@ type Container struct {
 
 	// Health is the container health status when a HEALTHCHECK is defined,
 	// e.g. "healthy", "unhealthy", "starting". Empty when the container has no
-	// healthcheck. Inspect-only.
+	// healthcheck. Inspect-only. A container with a healthcheck reads
+	// "starting" until its first probe has run, with no probe log yet, on both
+	// engines (Docker sends Log [] and Podman Log null, and both map to a nil
+	// HealthLog), so "starting" with a nil HealthLog is the state before the
+	// first probe, not the absence of a healthcheck. HealthLog carries the
+	// probes themselves.
 	Health string
+
+	// HealthLog is the engine's State.Health.Log in the engine's order, oldest
+	// first, so the last entry is the most recent probe. It is nil when the
+	// container has no healthcheck or no probe has run yet, and a nil entry in
+	// the engine's list is skipped. Inspect-only. The Output of each probe is
+	// raw, neither trimmed nor cut, and the engine itself caps how many
+	// entries it keeps.
+	HealthLog []HealthProbe
+
+	// StartedAt is when the container's main process last started, read off
+	// State.StartedAt. It is the zero time.Time for a container that has never
+	// run (the engine's 0001-01-01T00:00:00Z, or an empty value), so a consumer
+	// asks "has it run" with StartedAt.IsZero(). A non-empty value that does
+	// not parse as RFC 3339 fails Inspect with an error naming State.StartedAt
+	// instead of reading as "never started". Inspect-only.
+	StartedAt time.Time
+
+	// StateError is the raw State.Error, empty when there is none. A container
+	// whose start failed (a command that does not exist) reads State "created"
+	// with a non-empty StateError. Podman writes start, attach and stop errors
+	// into the same field, so the name is the field's, not "start".
+	// Inspect-only.
+	StateError string
+
+	// AutoRemove reports whether the container was created to be removed when
+	// it exits (docker run --rm), read off HostConfig.AutoRemove. Inspect-only,
+	// and false when HostConfig is absent.
+	AutoRemove bool
 
 	// ExitCode is the exit code of the container's main process from its last
 	// run, read off Docker's inspect State.ExitCode. It is 0 for a container
@@ -214,6 +248,16 @@ type Container struct {
 	// unknown. A consumer distinguishes a long-running service from a one-shot
 	// job by reading this rather than inferring it from State.
 	RestartPolicy string
+}
+
+// HealthProbe is one run of a container's healthcheck, read off an entry of
+// State.Health.Log. Output is the probe's combined output exactly as the engine
+// reports it.
+type HealthProbe struct {
+	Start    time.Time
+	End      time.Time
+	ExitCode int
+	Output   string
 }
 
 // MountType distinguishes the kinds of mount a consumer cares about.

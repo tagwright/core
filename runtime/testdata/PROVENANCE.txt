@@ -154,3 +154,9 @@ podman_container_inspect.json, podman_containers_list.json, podman_networks_list
   Added with the v0.9.0 Podman decode tests (runtime/podman_fixture_test.go) as
   Podman compat-API responses. No engine version, rootful or rootless mode,
   cgroup version or capture date was recorded with them.
+
+inspect_malformed.json, inspect_malformed_startedat.json
+  Negative fixtures for the fail-closed tests (runtime/inspect_fields_test.go),
+  written by hand and not captured from any engine. The first is an inspect
+  body cut off mid-object, so it is not valid JSON. The second is the Docker
+  running-container inspect with State.StartedAt set to "not-a-time".
