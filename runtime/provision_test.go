@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 techgaud
 
+//go:build integration
+
 package runtime
 
 import (
@@ -12,36 +14,6 @@ import (
 	"testing"
 	"time"
 )
-
-// itestImage is a tiny image used to stand up a throwaway container. It is
-// pulled on demand by the test (skipped if already present) so the test is
-// self-contained on a fresh host with network access from the daemon.
-const itestImage = "alpine:3.20"
-
-// itestLabel is stamped on every object the integration test creates so a
-// human (or a cleanup sweep) can find and remove anything a killed run
-// orphaned: `docker ... --filter label=com.tagwright.core.itest=1`.
-const itestLabel = "com.tagwright.core.itest"
-
-// dockerSocketForTest returns a Docker API socket path that exists, or "" if
-// none is reachable. It honours DOCKER_HOST (unix:// only) and otherwise tries
-// the conventional locations. It never dials: existence is enough to decide
-// whether to run, and a present-but-dead socket surfaces as a normal error
-// once the test starts using it.
-func dockerSocketForTest() string {
-	if h := os.Getenv("DOCKER_HOST"); strings.HasPrefix(h, "unix://") {
-		p := strings.TrimPrefix(h, "unix://")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	for _, p := range []string{"/var/run/docker.sock", "/run/docker.sock"} {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	return ""
-}
 
 // TestProvisionerDockerRoundTrip exercises the full Provisioner and Runtime
 // surface against a live Docker socket on the new moby client: pull a tiny
@@ -57,40 +29,31 @@ func dockerSocketForTest() string {
 // created, so a mid-test failure still leaves nothing behind and nothing outside
 // this test's own objects is ever touched.
 //
-// The test skips cleanly when no Docker socket is reachable from the build
-// environment, so `go test ./...` stays green on a host with no daemon.
+// It takes its engine from liveDocker, so it runs only under the integration
+// build tag, and it skips when no Docker engine is there unless
+// CORE_ITEST_REQUIRE=1 makes that a failure.
 func TestProvisionerDockerRoundTrip(t *testing.T) {
-	socket := dockerSocketForTest()
-	if socket == "" {
-		t.Skip("no reachable Docker socket (set DOCKER_HOST=unix:///path or mount /var/run/docker.sock); skipping live provisioner test")
-	}
-	runProvisionerRoundTrip(t, NewDocker(socket), "docker")
+	e := liveDocker(t)
+	runProvisionerRoundTrip(t, e.rt, e.engine)
 }
 
 // runProvisionerRoundTrip is the engine-agnostic body of the live provisioner
 // round-trip, shared by the Docker (TestProvisionerDockerRoundTrip) and Podman
 // (TestProvisionerPodmanRoundTrip) tests. rt must satisfy Runtime, Provisioner,
-// and NetworkInspector; the caller has already confirmed a reachable socket.
+// and NetworkInspector. The caller took it from liveDocker or livePodman, which
+// already confirmed the engine answers and closes rt when the test ends.
 func runProvisionerRoundTrip(t *testing.T, rt interface {
 	Runtime
 	Provisioner
 	NetworkInspector
 }, engine string) {
 	t.Helper()
-	t.Cleanup(func() { _ = rt.Close() })
 
 	var prov Provisioner = rt
 	var inspector NetworkInspector = rt
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-
-	// A short liveness check up front: if the socket file exists but no daemon
-	// answers, skip rather than fail, so an environment with a stale socket
-	// does not turn into a spurious test failure.
-	if _, err := rt.List(ctx); err != nil {
-		t.Skipf("%s socket present but not answering (%v); skipping live provisioner test", engine, err)
-	}
 
 	suffix := fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
 	netName := "core-itest-net-" + suffix
