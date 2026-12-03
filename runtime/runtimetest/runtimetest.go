@@ -20,8 +20,8 @@
 //   - A controllable fake Clock, so the debounce and the scheduler advance on
 //     the test's terms rather than the wall clock's.
 //
-// It implements runtime.Runtime, runtime.Provisioner, and
-// runtime.NetworkInspector, so it is a drop-in wherever a tool takes a
+// It implements runtime.Runtime, runtime.Provisioner, runtime.NetworkInspector,
+// runtime.StatsReader and runtime.VersionReader, so it is a drop-in wherever a tool takes a
 // core.Runtime. It is safe for concurrent use: a daemon under test drives it
 // from its own goroutines while the test reads its recordings.
 package runtimetest
@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/tagwright/core/runtime"
 )
 
@@ -43,15 +45,15 @@ import (
 // a wiring test forces a failure and then asserts it surfaces. The zero Faults
 // injects nothing, so a fake left at its defaults behaves as a happy path.
 type Faults struct {
-	List     error
-	Inspect  error
-	Exec     error
-	Stop     error
-	Start    error
-	Kill     error
-	Restart  error
-	Close    error
-	Watch    error // delivered on Watch's error channel rather than returned
+	List    error
+	Inspect error
+	Exec    error
+	Stop    error
+	Start   error
+	Kill    error
+	Restart error
+	Close   error
+	Watch   error // delivered on Watch's error channel rather than returned
 
 	// Provisioner knobs.
 	PullImage       error
@@ -64,6 +66,10 @@ type Faults struct {
 
 	// NetworkInspector knob.
 	ListNetworks error
+
+	// StatsReader and VersionReader knobs.
+	Stats   error
+	Version error
 }
 
 // ExecResult is a canned exec outcome matched to a command by substring, the
@@ -71,10 +77,17 @@ type Faults struct {
 // command's final argument wins, its Stdout is returned to the reader, and a
 // non-zero Exit makes the handle's Wait report a failure. A test that only
 // needs a fault can leave ExecResults empty and set Faults.Exec instead.
+//
+// Stderr is returned after Stdout, in the same stream, only when the ExecSpec
+// has CombinedOutput set. Without it Stderr is ignored. Block, when non-nil,
+// holds the exec: reads of the handle's Stdout and its Wait block until Block
+// is closed, which is how a test scripts an exec that hangs.
 type ExecResult struct {
 	Match  string // substring matched against the exec command's last argument
 	Stdout string
+	Stderr string
 	Exit   int
+	Block  <-chan struct{}
 }
 
 // Runtime is the canonical fake. Construct it with New. Populate Containers
@@ -95,6 +108,14 @@ type Runtime struct {
 	ExecResults []ExecResult
 	Faults      Faults
 
+	// ContainerStats is what Stats returns, keyed by container ID. A container
+	// in Containers with no entry here answers a zero Stats and a nil error, as
+	// a stopped container does on the real adapters.
+	ContainerStats map[string]runtime.Stats
+
+	// EngineVersion is what Version returns.
+	EngineVersion runtime.EngineVersion
+
 	// Clock is the fake clock the test threads into the code under test (for a
 	// ballast daemon, into the scheduler). New installs a fresh one.
 	Clock *Clock
@@ -105,10 +126,10 @@ type Runtime struct {
 	watchOnce sync.Once
 
 	// recordings for assertions
-	execCmds                                []string
-	createdNets, createdVols, createdConts  []string
-	removedNets, removedVols, removedConts  []string
-	pulled                                  []string
+	execCmds                               []string
+	createdNets, createdVols, createdConts []string
+	removedNets, removedVols, removedConts []string
+	pulled                                 []string
 }
 
 // New builds a Runtime with an installed fake Clock and buffered event and
@@ -166,7 +187,47 @@ func (r *Runtime) Inspect(_ context.Context, id string) (runtime.Container, erro
 			return c, nil
 		}
 	}
-	return runtime.Container{}, fmt.Errorf("runtimetest: no such container %q", id)
+	return runtime.Container{}, notFound(id)
+}
+
+// notFound is the fake's not-found. It wraps cerrdefs.ErrNotFound, so
+// runtime.IsNotFound is true for it, and keeps the text prefix consumers
+// already match on.
+func notFound(id string) error {
+	return fmt.Errorf("runtimetest: no such container %q: %w", id, cerrdefs.ErrNotFound)
+}
+
+// Stats returns Faults.Stats if set, else the ContainerStats entry for id, else
+// a zero Stats and a nil error when id names a container in Containers (by ID
+// or Name), else a not-found error.
+func (r *Runtime) Stats(_ context.Context, id string) (runtime.Stats, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Faults.Stats != nil {
+		return runtime.Stats{}, r.Faults.Stats
+	}
+	if s, ok := r.ContainerStats[id]; ok {
+		return s, nil
+	}
+	for _, c := range r.Containers {
+		if c.ID == id || c.Name == id {
+			if s, ok := r.ContainerStats[c.ID]; ok {
+				return s, nil
+			}
+			return runtime.Stats{}, nil
+		}
+	}
+	return runtime.Stats{}, notFound(id)
+}
+
+// Version returns Faults.Version if set, else EngineVersion.
+func (r *Runtime) Version(context.Context) (runtime.EngineVersion, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Faults.Version != nil {
+		return runtime.EngineVersion{}, r.Faults.Version
+	}
+	return r.EngineVersion, nil
 }
 
 // Watch returns the scripted event channel and error channel. If Faults.Watch
@@ -199,9 +260,13 @@ func (r *Runtime) Exec(_ context.Context, _ string, spec runtime.ExecSpec) (*run
 	r.execCmds = append(r.execCmds, cmd)
 	fault := r.Faults.Exec
 	stdout, exit := "", 0
+	var block <-chan struct{}
 	for _, e := range r.ExecResults {
 		if e.Match != "" && strings.Contains(cmd, e.Match) {
-			stdout, exit = e.Stdout, e.Exit
+			stdout, exit, block = e.Stdout, e.Exit, e.Block
+			if spec.CombinedOutput {
+				stdout += e.Stderr
+			}
 			break
 		}
 	}
@@ -210,7 +275,7 @@ func (r *Runtime) Exec(_ context.Context, _ string, spec runtime.ExecSpec) (*run
 	if fault != nil {
 		return nil, fault
 	}
-	return handleFor(stdout, exit), nil
+	return handleFor(stdout, exit, block), nil
 }
 
 func (r *Runtime) Stop(context.Context, string, int) error {
@@ -235,16 +300,34 @@ func (r *Runtime) fault(pick func(Faults) error) error {
 	return pick(r.Faults)
 }
 
-func handleFor(stdout string, exit int) *runtime.ExecHandle {
+func handleFor(stdout string, exit int, block <-chan struct{}) *runtime.ExecHandle {
+	var out io.Reader = bytes.NewReader([]byte(stdout))
+	if block != nil {
+		out = &blockedReader{r: out, block: block}
+	}
 	return &runtime.ExecHandle{
-		Stdout: bytes.NewReader([]byte(stdout)),
+		Stdout: out,
 		Wait: func() (int, error) {
+			if block != nil {
+				<-block
+			}
 			if exit != 0 {
 				return exit, fmt.Errorf("runtimetest: command exited %d", exit)
 			}
 			return 0, nil
 		},
 	}
+}
+
+// blockedReader holds every Read until block is closed.
+type blockedReader struct {
+	r     io.Reader
+	block <-chan struct{}
+}
+
+func (b *blockedReader) Read(p []byte) (int, error) {
+	<-b.block
+	return b.r.Read(p)
 }
 
 // --- runtime.Provisioner ---------------------------------------------------
@@ -384,4 +467,6 @@ var (
 	_ runtime.Runtime          = (*Runtime)(nil)
 	_ runtime.Provisioner      = (*Runtime)(nil)
 	_ runtime.NetworkInspector = (*Runtime)(nil)
+	_ runtime.StatsReader      = (*Runtime)(nil)
+	_ runtime.VersionReader    = (*Runtime)(nil)
 )

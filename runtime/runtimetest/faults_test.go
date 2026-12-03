@@ -35,6 +35,16 @@ func TestFaultKnobsSurfaceTable(t *testing.T) {
 			call: func(rt *runtimetest.Runtime) error { _, err := rt.Inspect(ctx, "c"); return err },
 		},
 		{
+			name: "Stats",
+			set:  func(f *runtimetest.Faults, err error) { f.Stats = err },
+			call: func(rt *runtimetest.Runtime) error { _, err := rt.Stats(ctx, "c"); return err },
+		},
+		{
+			name: "Version",
+			set:  func(f *runtimetest.Faults, err error) { f.Version = err },
+			call: func(rt *runtimetest.Runtime) error { _, err := rt.Version(ctx); return err },
+		},
+		{
 			name: "Start",
 			set:  func(f *runtimetest.Faults, err error) { f.Start = err },
 			call: func(rt *runtimetest.Runtime) error { return rt.Start(ctx, "c") },
