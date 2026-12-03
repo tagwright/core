@@ -77,6 +77,89 @@ type NetworkInspector interface {
 	ListNetworks(ctx context.Context) ([]Network, error)
 }
 
+// StatsReader is an optional capability a Runtime implementation may satisfy
+// in addition to Runtime, kept separate so adding it never breaks an existing
+// implementation of Runtime. A consumer type-asserts the value a constructor
+// returned to StatsReader.
+//
+// Stats takes one sample at once, without waiting for the engine's second
+// sample (the request is stream=false and one-shot=true). It reports what the
+// engine says and computes nothing: a CPU percentage between two samples, the
+// page-cache subtraction from memory usage and any threshold stay with the
+// caller.
+//
+// A container that does not exist returns an error the caller can classify as
+// not-found. A body the engine sent that does not decode is an error, never a
+// zero Stats with a nil error. For a container that is not running, both
+// engines answer HTTP 200 (Docker with a zeroed sample, Podman with an error
+// body), and Stats returns a zero Stats and a nil error for both, so a caller
+// treats an all-zero sample as no sample.
+//
+// DockerRuntime and PodmanRuntime both satisfy StatsReader.
+type StatsReader interface {
+	Stats(ctx context.Context, id string) (Stats, error)
+}
+
+// Stats is the normalized view of one stats sample. Values are the engine's raw
+// figures. A field the engine did not report is zero, or nil for a map or a
+// slice.
+type Stats struct {
+	// Read is the engine's time for the sample. The zero time when the engine
+	// reported none.
+	Read time.Time
+	CPU  CPUStats
+	// Memory is the sample's memory figures.
+	Memory MemoryStats
+	// Networks is the byte counts per interface, nil when the engine reported
+	// none.
+	Networks map[string]NetworkIO
+	// BlockIO is io_service_bytes_recursive in the engine's order, nil when the
+	// engine reported none. An empty array (Podman) and a null one (Docker)
+	// both map to nil.
+	BlockIO []BlockIOEntry
+}
+
+// CPUStats is the CPU part of a Stats sample.
+type CPUStats struct {
+	// TotalUsage is cpu_usage.total_usage, the container's CPU time in
+	// nanoseconds.
+	TotalUsage uint64
+	// SystemUsage is system_cpu_usage, the host's CPU time. 0 when absent. Its
+	// scale differs widely between engines, so only a delta between two
+	// samples from the same engine means anything.
+	SystemUsage uint64
+	// OnlineCPUs is online_cpus, 0 when absent.
+	OnlineCPUs uint32
+	// PercpuUsage is cpu_usage.percpu_usage, nil when absent.
+	PercpuUsage []uint64
+}
+
+// MemoryStats is the memory part of a Stats sample.
+type MemoryStats struct {
+	// Usage is memory_stats.usage.
+	Usage uint64
+	// Limit is memory_stats.limit. With no limit set an engine reports the
+	// host's memory, not zero.
+	Limit uint64
+	// Stats is memory_stats.stats as reported, nil when absent or empty. A key
+	// the engine reported at 0 is present with the value 0, and a key it did not
+	// report is absent, so a caller can tell the two apart. Podman does not
+	// report it, so it is nil there.
+	Stats map[string]uint64
+}
+
+// NetworkIO is one interface's byte counts.
+type NetworkIO struct{ RxBytes, TxBytes uint64 }
+
+// BlockIOEntry is one entry of io_service_bytes_recursive.
+type BlockIOEntry struct {
+	Major, Minor uint64
+	// Op is as the engine reports it, "read" and "write" or "Read" and
+	// "Write".
+	Op    string
+	Value uint64
+}
+
 // Network is the normalized view of a container network across runtimes.
 type Network struct {
 	Name     string

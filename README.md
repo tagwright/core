@@ -47,6 +47,12 @@ capability it wants:
   find and sweep orphans after a crash. The caller owns teardown, not core.
   Both the Docker and Podman adapters satisfy it. This is the surface
   ballast's `ballast verify` command drives.
+- `StatsReader`: `Stats(ctx, id)` returns one resource sample taken at once
+  (CPU time, memory usage and limit, per-interface network bytes, block I/O),
+  raw, with no percentages computed. Both adapters satisfy it. A container that
+  is not running gives a zero `Stats` and a nil error on both engines, so treat
+  an all-zero sample as no sample. Podman reports no `Memory.Stats` map, so it is
+  nil there, and its empty block I/O array maps to a nil `BlockIO`.
 
 ## Normalized types
 

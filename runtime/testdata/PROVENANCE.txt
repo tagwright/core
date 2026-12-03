@@ -160,3 +160,8 @@ inspect_malformed.json, inspect_malformed_startedat.json
   written by hand and not captured from any engine. The first is an inspect
   body cut off mid-object, so it is not valid JSON. The second is the Docker
   running-container inspect with State.StartedAt set to "not-a-time".
+
+stats_malformed.json
+  Negative fixture for the stats fail-closed tests (runtime/stats_test.go),
+  written by hand and not captured from any engine. A stats body cut off
+  mid-object, so it is not valid JSON.

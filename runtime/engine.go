@@ -6,6 +6,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/netip"
@@ -124,6 +125,67 @@ func (e *engineClient) List(ctx context.Context) ([]Container, error) {
 		})
 	}
 	return out, nil
+}
+
+// Stats returns one stats sample for a container, taken at once.
+func (e *engineClient) Stats(ctx context.Context, id string) (Stats, error) {
+	cli, err := e.clientFor()
+	if err != nil {
+		return Stats{}, err
+	}
+
+	res, err := cli.ContainerStats(ctx, id, client.ContainerStatsOptions{})
+	if err != nil {
+		return Stats{}, fmt.Errorf("runtime/%s: stats for container %s: %w", e.engine, id, err)
+	}
+	// The body holds a goroutine in the client until it is closed, on every
+	// path.
+	defer res.Body.Close()
+
+	var raw container.StatsResponse
+	if err := json.NewDecoder(res.Body).Decode(&raw); err != nil {
+		return Stats{}, fmt.Errorf("runtime/%s: decode stats for container %s: %w", e.engine, id, err)
+	}
+	return mapStats(raw), nil
+}
+
+// mapStats maps the engine's stats response to core's Stats. It is pure, and it
+// copies every slice and map so the result shares nothing with the response.
+func mapStats(raw container.StatsResponse) Stats {
+	s := Stats{
+		Read: raw.Read,
+		CPU: CPUStats{
+			TotalUsage:  raw.CPUStats.CPUUsage.TotalUsage,
+			SystemUsage: raw.CPUStats.SystemUsage,
+			OnlineCPUs:  raw.CPUStats.OnlineCPUs,
+		},
+		Memory: MemoryStats{
+			Usage: raw.MemoryStats.Usage,
+			Limit: raw.MemoryStats.Limit,
+		},
+	}
+	if p := raw.CPUStats.CPUUsage.PercpuUsage; len(p) > 0 {
+		s.CPU.PercpuUsage = append([]uint64(nil), p...)
+	}
+	if m := raw.MemoryStats.Stats; len(m) > 0 {
+		s.Memory.Stats = make(map[string]uint64, len(m))
+		for k, v := range m {
+			s.Memory.Stats[k] = v
+		}
+	}
+	if n := raw.Networks; len(n) > 0 {
+		s.Networks = make(map[string]NetworkIO, len(n))
+		for name, v := range n {
+			s.Networks[name] = NetworkIO{RxBytes: v.RxBytes, TxBytes: v.TxBytes}
+		}
+	}
+	if b := raw.BlkioStats.IoServiceBytesRecursive; len(b) > 0 {
+		s.BlockIO = make([]BlockIOEntry, 0, len(b))
+		for _, e := range b {
+			s.BlockIO = append(s.BlockIO, BlockIOEntry{Major: e.Major, Minor: e.Minor, Op: e.Op, Value: e.Value})
+		}
+	}
+	return s
 }
 
 // Inspect returns a single container by ID or name.

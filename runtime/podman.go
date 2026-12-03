@@ -77,6 +77,10 @@ var _ NetworkInspector = (*PodmanRuntime)(nil)
 // a live Podman socket yet.
 var _ Provisioner = (*PodmanRuntime)(nil)
 
+// compile-time assertion that the adapter also satisfies the optional
+// StatsReader capability, via engineClient.Stats.
+var _ StatsReader = (*PodmanRuntime)(nil)
+
 // defaultPodmanSocket returns the conventional Podman API socket path for
 // the process's own privilege level, matching the defaults podman-remote
 // itself documents: the rootless per-user socket when running unprivileged,

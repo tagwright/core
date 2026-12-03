@@ -56,6 +56,10 @@ var _ NetworkInspector = (*DockerRuntime)(nil)
 // drives to stand up and tear down a throwaway restore sandbox.
 var _ Provisioner = (*DockerRuntime)(nil)
 
+// compile-time assertion that the adapter also satisfies the optional
+// StatsReader capability, via engineClient.Stats.
+var _ StatsReader = (*DockerRuntime)(nil)
+
 // dockerComposeIdentity resolves compose project/service names from
 // Docker's own com.docker.compose.* labels.
 func dockerComposeIdentity(labels map[string]string) (project, service string) {
