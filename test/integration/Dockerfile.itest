@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 techgaud
+#
+# The image core's live tests run in. run-docker.sh and run-podman.sh build it
+# through lib.sh's itest_build_test_image, which sends go.mod, go.sum, runtime/
+# and this file as the build context over the engine API, so it builds on an
+# engine that cannot see the checkout (a dind on a CI runner). It holds the
+# runtime package's test binary, built with the integration tag. The scripts
+# run that binary with the engine's socket volume mounted and remove the image
+# on exit.
+
+# golang:1.25.14
+FROM golang:1.25.14@sha256:699337d620559a59b4a2bb298ad59611e535d2ee755a34cf2d2a98f37578dc80
+
+ENV GOTOOLCHAIN=local GOPRIVATE=github.com/tagwright/*
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY runtime ./runtime
+RUN go test -c -tags integration -o /usr/local/bin/core-runtime.test ./runtime
+
+WORKDIR /src/runtime
+ENTRYPOINT ["/usr/local/bin/core-runtime.test"]

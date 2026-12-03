@@ -73,24 +73,31 @@ CORE_ITEST_PODMAN_SOCKET=/sock/podman/podman.sock
 # Flags every host container carries.
 CORE_ITEST_RUN_FLAGS=(--label autogatus.enable=false --label com.tagwright.core.itest=1 --memory 4g --memory-swap 4g)
 
+# The image the live tests run in, built from Dockerfile.itest, and the
+# container that runs them.
+CORE_ITEST_TEST_IMAGE=core-itest-runtime:local
+CORE_ITEST_RUNNER=core-itest-runner
+
 # What this run created, so teardown removes exactly that and nothing else.
 CORE_ITEST_CREATED_CONTAINERS=()
 CORE_ITEST_CREATED_VOLUMES=()
+CORE_ITEST_CREATED_IMAGES=()
 # Local scratch directories the sourcing script registers for removal.
 CORE_ITEST_TMP_DIRS=()
 
 itest_log() { printf '\n=== %s ===\n' "$1" >&2; }
 itest_die() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
-# itest_teardown removes every container, then every volume, this run created.
-# It runs on EXIT, success or failure.
+# itest_teardown removes every container, then every volume, then every image
+# this run created. It runs on EXIT, success or failure.
 itest_teardown() {
   local status=$?
-  local c v d
+  local c v d i
   for d in "${CORE_ITEST_TMP_DIRS[@]}"; do
     rm -rf "$d"
   done
-  if [ "${#CORE_ITEST_CREATED_CONTAINERS[@]}" -gt 0 ] || [ "${#CORE_ITEST_CREATED_VOLUMES[@]}" -gt 0 ]; then
+  if [ "${#CORE_ITEST_CREATED_CONTAINERS[@]}" -gt 0 ] || [ "${#CORE_ITEST_CREATED_VOLUMES[@]}" -gt 0 ] ||
+    [ "${#CORE_ITEST_CREATED_IMAGES[@]}" -gt 0 ]; then
     itest_log "teardown"
   fi
   for c in "${CORE_ITEST_CREATED_CONTAINERS[@]}"; do
@@ -98,6 +105,15 @@ itest_teardown() {
   done
   for v in "${CORE_ITEST_CREATED_VOLUMES[@]}"; do
     docker volume rm -f "$v" >/dev/null 2>&1 || true
+  done
+  for i in "${CORE_ITEST_CREATED_IMAGES[@]}"; do
+    docker image rm -f "$i" >/dev/null 2>&1 || true
+  done
+  for i in "${CORE_ITEST_CREATED_IMAGES[@]}"; do
+    if docker image inspect "$i" >/dev/null 2>&1; then
+      printf 'teardown: image %s is still present\n' "$i" >&2
+      status=1
+    fi
   done
   for c in "${CORE_ITEST_CREATED_CONTAINERS[@]}"; do
     if docker container inspect "$c" >/dev/null 2>&1; then
@@ -128,6 +144,17 @@ itest_fresh_container() {
     label=$(docker container inspect --format '{{index .Config.Labels "com.tagwright.core.itest"}}' "$name")
     [ "$label" = 1 ] || itest_die "container $name exists and is not a core itest object; refusing to touch it"
     docker rm -f -v "$name" >/dev/null
+  fi
+}
+
+# itest_fresh_image NAME refuses to reuse an image name the same way: a
+# leftover is removed only if it carries the core itest label.
+itest_fresh_image() {
+  local name=$1 label
+  if docker image inspect "$name" >/dev/null 2>&1; then
+    label=$(docker image inspect --format '{{index .Config.Labels "com.tagwright.core.itest"}}' "$name")
+    [ "$label" = 1 ] || itest_die "image $name exists and is not a core itest object; refusing to touch it"
+    docker image rm -f "$name" >/dev/null
   fi
 }
 
@@ -213,4 +240,61 @@ itest_curl_up() {
 # itest_jq runs the pinned jq with stdin and stdout passed through.
 itest_jq() {
   docker run --rm -i --network none "${CORE_ITEST_RUN_FLAGS[@]}" "$CORE_ITEST_JQ_IMAGE" "$@"
+}
+
+# itest_build_test_image REPO_ROOT builds the image the live tests run in from
+# Dockerfile.itest. The build context is a tar of the module (go.mod, go.sum,
+# runtime/) and the Dockerfile, sent over the engine API, so the build works on
+# an engine that cannot see this checkout and takes nothing else from the work
+# tree.
+itest_build_test_image() {
+  local root=$1
+  itest_log "building the test image ($CORE_ITEST_TEST_IMAGE)"
+  itest_fresh_image "$CORE_ITEST_TEST_IMAGE"
+  CORE_ITEST_CREATED_IMAGES+=("$CORE_ITEST_TEST_IMAGE")
+  tar -C "$root" -cf - go.mod go.sum runtime test/integration/Dockerfile.itest |
+    docker build -q --label com.tagwright.core.itest=1 \
+      -f test/integration/Dockerfile.itest -t "$CORE_ITEST_TEST_IMAGE" - >/dev/null
+}
+
+# itest_run_tests VOLUME MOUNTPOINT TEST... runs the named tests from the test
+# image, with the engine's socket volume mounted read-only at MOUNTPOINT and
+# CORE_ITEST_REQUIRE=1, so an engine the tests cannot reach fails them. The
+# container has no network: it reaches the engine through the socket alone. The
+# log goes to the terminal and to a file, and the run fails unless the tests
+# exited 0 and the file holds a `--- PASS:` line for every named test.
+itest_run_tests() {
+  local vol=$1 dest=$2
+  shift 2
+  local names dir log status t missing=0
+  names=$(IFS='|'; printf '%s' "$*")
+  dir=$(mktemp -d)
+  CORE_ITEST_TMP_DIRS+=("$dir")
+  log="$dir/go-test.log"
+
+  itest_log "running ^Test($names)\$ against $vol"
+  itest_fresh_container "$CORE_ITEST_RUNNER"
+  CORE_ITEST_CREATED_CONTAINERS=("$CORE_ITEST_RUNNER" "${CORE_ITEST_CREATED_CONTAINERS[@]}")
+  set +e
+  docker run --rm --name "$CORE_ITEST_RUNNER" --network none \
+    "${CORE_ITEST_RUN_FLAGS[@]}" \
+    -v "$vol":"$dest":ro \
+    -e CORE_ITEST_REQUIRE=1 \
+    "$CORE_ITEST_TEST_IMAGE" \
+    -test.v -test.count=1 -test.timeout=8m -test.run "^Test($names)\$" 2>&1 | tee "$log"
+  status=${PIPESTATUS[0]}
+  set -e
+
+  itest_log "checking the log for a PASS line per test"
+  for t in "$@"; do
+    if grep -E "^--- PASS: Test$t \(" "$log" >/dev/null; then
+      printf 'found: --- PASS: Test%s\n' "$t" >&2
+    else
+      printf 'missing: --- PASS: Test%s\n' "$t" >&2
+      missing=1
+    fi
+  done
+  [ "$status" -eq 0 ] || itest_die "the tests exited $status"
+  [ "$missing" -eq 0 ] || itest_die "a named test has no PASS line"
+  itest_log "PASS: every named test passed"
 }
