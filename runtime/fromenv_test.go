@@ -362,12 +362,89 @@ func TestNewDockerFromEnvTLS(t *testing.T) {
 			t.Fatalf("handshake to the other-CA server with verification off: %v", err)
 		}
 	})
-	t.Run("verify without cert path configures no TLS", func(t *testing.T) {
+	// With DOCKER_TLS_VERIFY set and no DOCKER_CERT_PATH, the certificates come
+	// from <home>/.docker, as the docker CLI and docker-py do.
+	home := func(t *testing.T, files map[string][]byte) string {
+		t.Helper()
+		h := t.TempDir()
+		dir := filepath.Join(h, ".docker")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return h
+	}
+	allFiles := map[string][]byte{"ca.pem": good.caPEM, "cert.pem": clientCert, "key.pem": clientKey}
+	t.Run("verify without cert path falls back to home .docker", func(t *testing.T) {
 		clearDockerEnv(t)
+		t.Setenv("HOME", home(t, allFiles))
 		t.Setenv("DOCKER_TLS_VERIFY", "1")
+		if err := versionAt(t, goodAddr); err != nil {
+			t.Fatalf("handshake to the trusted server through the home fallback: %v", err)
+		}
+	})
+	t.Run("fallback verifies the server", func(t *testing.T) {
+		clearDockerEnv(t)
+		t.Setenv("HOME", home(t, allFiles))
+		t.Setenv("DOCKER_TLS_VERIFY", "1")
+		err := versionAt(t, otherAddr)
+		if err == nil || !strings.Contains(err.Error(), "certificate") {
+			t.Fatalf("handshake to the other-CA server through the fallback: err %v, want a certificate error", err)
+		}
+	})
+	t.Run("fallback with a missing file is a construction error naming the path", func(t *testing.T) {
+		for _, missing := range []string{"ca.pem", "cert.pem", "key.pem"} {
+			files := map[string][]byte{}
+			for k, v := range allFiles {
+				if k != missing {
+					files[k] = v
+				}
+			}
+			clearDockerEnv(t)
+			h := home(t, files)
+			t.Setenv("HOME", h)
+			t.Setenv("DOCKER_TLS_VERIFY", "1")
+			// A plain-HTTP server proves construction does not fall through to it.
+			t.Setenv("DOCKER_HOST", "tcp://"+newRecordingServer(t).addr())
+			rt, err := NewDockerFromEnv()
+			want := filepath.Join(h, ".docker")
+			if rt != nil || err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "DOCKER_CERT_PATH") {
+				t.Fatalf("missing %s: runtime %v, err %v; want nil and an error naming %q and DOCKER_CERT_PATH", missing, rt, err, want)
+			}
+			if !strings.HasPrefix(err.Error(), "runtime/docker: new client from environment:") {
+				t.Fatalf("missing %s: err %v lacks the constructor prefix", missing, err)
+			}
+		}
+	})
+	t.Run("fallback with no home directory is a construction error", func(t *testing.T) {
+		clearDockerEnv(t)
+		t.Setenv("HOME", "")
+		t.Setenv("DOCKER_TLS_VERIFY", "1")
+		t.Setenv("DOCKER_HOST", "tcp://"+newRecordingServer(t).addr())
+		rt, err := NewDockerFromEnv()
+		if rt != nil || err == nil || !strings.Contains(err.Error(), "DOCKER_CERT_PATH") {
+			t.Fatalf("runtime %v, err %v; want nil and an error that says to set DOCKER_CERT_PATH", rt, err)
+		}
+	})
+	t.Run("an explicit cert path wins over the home fallback", func(t *testing.T) {
+		clearDockerEnv(t)
+		t.Setenv("HOME", home(t, nil)) // empty .docker: used, it would fail
+		t.Setenv("DOCKER_CERT_PATH", certDir)
+		t.Setenv("DOCKER_TLS_VERIFY", "1")
+		if err := versionAt(t, goodAddr); err != nil {
+			t.Fatalf("handshake with DOCKER_CERT_PATH set: %v", err)
+		}
+	})
+	t.Run("home is not consulted without verify", func(t *testing.T) {
+		clearDockerEnv(t)
+		t.Setenv("HOME", home(t, nil))
 		rs := newRecordingServer(t)
 		if err := versionAt(t, rs.addr()); err != nil {
-			t.Fatalf("plain HTTP server with DOCKER_TLS_VERIFY set and no cert path: %v", err)
+			t.Fatalf("plain HTTP server with no TLS variables: %v", err)
 		}
 	})
 }

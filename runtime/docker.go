@@ -5,6 +5,8 @@ package runtime
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/moby/moby/client"
 )
@@ -63,13 +65,35 @@ func NewDocker(socket string) *DockerRuntime {
 // "runtime/docker: new client from environment:". An engine that cannot be reached is not an error here: it
 // surfaces on the first call that needs it.
 //
-// core does not set these variables and does not change how the moby client
-// reads them. DOCKER_CERT_PATH without DOCKER_TLS_VERIFY presents the client
-// certificate but does not verify the server. DOCKER_TLS_VERIFY without
-// DOCKER_CERT_PATH configures no TLS at all. Set both for a verified TLS host.
-// DOCKER_API_VERSION pins the API version and turns negotiation off.
+// core does not set these variables. DOCKER_CERT_PATH without
+// DOCKER_TLS_VERIFY presents the client certificate but does not verify the
+// server, as the moby client does. DOCKER_TLS_VERIFY set and non-empty with
+// DOCKER_CERT_PATH unset or empty uses <home>/.docker as the certificate
+// directory, as the docker CLI and docker-py do (the moby client would
+// configure no TLS at all there). The home directory comes from
+// os.UserHomeDir. If it cannot be found, or ca.pem, cert.pem or key.pem is
+// missing from that directory, construction fails with an error naming the
+// path and saying to set DOCKER_CERT_PATH. It never falls through to plain
+// HTTP. DOCKER_API_VERSION pins the API version and turns negotiation off.
 func NewDockerFromEnv() (*DockerRuntime, error) {
-	cli, err := client.New(client.FromEnv)
+	opts := []client.Opt{client.FromEnv}
+	if os.Getenv(client.EnvTLSVerify) != "" && os.Getenv(client.EnvOverrideCertPath) == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("runtime/docker: new client from environment: %s is set but %s is not, and the home directory for the default certificate path is unknown (set %s): %w",
+				client.EnvTLSVerify, client.EnvOverrideCertPath, client.EnvOverrideCertPath, err)
+		}
+		dir := filepath.Join(home, ".docker")
+		for _, f := range []string{"ca.pem", "cert.pem", "key.pem"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				return nil, fmt.Errorf("runtime/docker: new client from environment: %s is set but %s is not, and the default certificate path %s is unusable (set %s): %w",
+					client.EnvTLSVerify, client.EnvOverrideCertPath, dir, client.EnvOverrideCertPath, err)
+			}
+		}
+		opts = append(opts, client.WithTLSClientConfig(
+			filepath.Join(dir, "ca.pem"), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")))
+	}
+	cli, err := client.New(opts...)
 	if err != nil {
 		return nil, fmt.Errorf("runtime/docker: new client from environment: %w", err)
 	}
