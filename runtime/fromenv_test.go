@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -412,11 +413,11 @@ func TestNewDockerFromEnvTLS(t *testing.T) {
 			t.Setenv("DOCKER_HOST", "tcp://"+newRecordingServer(t).addr())
 			rt, err := NewDockerFromEnv()
 			want := filepath.Join(h, ".docker")
-			if rt != nil || err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "DOCKER_CERT_PATH") {
-				t.Fatalf("missing %s: runtime %v, err %v; want nil and an error naming %q and DOCKER_CERT_PATH", missing, rt, err, want)
-			}
-			if !strings.HasPrefix(err.Error(), "runtime/docker: new client from environment:") {
-				t.Fatalf("missing %s: err %v lacks the constructor prefix", missing, err)
+			// The exact text, which docs/SECURITY.md states.
+			wantText := "runtime/docker: new client from environment: DOCKER_TLS_VERIFY is set but DOCKER_CERT_PATH is not, and the default certificate path " +
+				want + " is unusable (set DOCKER_CERT_PATH): stat " + filepath.Join(want, missing) + ": no such file or directory"
+			if rt != nil || err == nil || err.Error() != wantText {
+				t.Fatalf("missing %s: runtime %v, err %v; want nil and exactly %q", missing, rt, err, wantText)
 			}
 		}
 	})
@@ -426,8 +427,11 @@ func TestNewDockerFromEnvTLS(t *testing.T) {
 		t.Setenv("DOCKER_TLS_VERIFY", "1")
 		t.Setenv("DOCKER_HOST", "tcp://"+newRecordingServer(t).addr())
 		rt, err := NewDockerFromEnv()
-		if rt != nil || err == nil || !strings.Contains(err.Error(), "DOCKER_CERT_PATH") {
-			t.Fatalf("runtime %v, err %v; want nil and an error that says to set DOCKER_CERT_PATH", rt, err)
+		// The exact text, which docs/SECURITY.md states. The cause is the
+		// standard library's own, so it is checked as present, not spelled.
+		const wantPrefix = "runtime/docker: new client from environment: DOCKER_TLS_VERIFY is set but DOCKER_CERT_PATH is not, and the home directory for the default certificate path is unknown (set DOCKER_CERT_PATH): "
+		if rt != nil || err == nil || !strings.HasPrefix(err.Error(), wantPrefix) || len(err.Error()) == len(wantPrefix) || errors.Unwrap(err) == nil {
+			t.Fatalf("runtime %v, err %v; want nil and an error that starts exactly %q and carries a cause", rt, err, wantPrefix)
 		}
 	})
 	t.Run("an explicit cert path wins over the home fallback", func(t *testing.T) {

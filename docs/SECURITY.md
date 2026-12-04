@@ -63,10 +63,14 @@ and `DOCKER_API_VERSION` once, at construction.
   `key.pem`, as the docker CLI and docker-py do. The moby client alone would
   configure no TLS in that case and connect over plain HTTP. Construction fails
   if the home directory is unknown or any of the three files is missing there,
-  and it never falls through to plain HTTP. The error reads
+  and it never falls through to plain HTTP. With a missing file the error reads
   `runtime/docker: new client from environment: DOCKER_TLS_VERIFY is set but
   DOCKER_CERT_PATH is not, and the default certificate path <dir> is unusable
-  (set DOCKER_CERT_PATH): <cause>`.
+  (set DOCKER_CERT_PATH): <cause>`. With no home directory there is no
+  `<dir>` to name, so it reads
+  `runtime/docker: new client from environment: DOCKER_TLS_VERIFY is set but
+  DOCKER_CERT_PATH is not, and the home directory for the default certificate
+  path is unknown (set DOCKER_CERT_PATH): <cause>`. Tests pin both texts.
 - `DOCKER_API_VERSION` pins the API version and turns negotiation off.
 
 `NewDocker` and `NewPodman` read none of this and behave as they always did.

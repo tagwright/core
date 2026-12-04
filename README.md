@@ -114,8 +114,9 @@ Other v0.10.0 additions that are not capabilities:
     `NewDockerFromEnv`, and the matching `runtimetest` fakes and fault knobs.
   - Go 1.26 is the minimum for consumers (`go 1.26.0`, toolchain `go1.26.11`).
     Go 1.25 is out of support, and `govulncheck` on go1.25.14 reported 12
-    reachable standard-library advisories. The OpenTelemetry fix that clears the
-    rest needs 1.26 too, so the otel modules moved to v1.47.0. On go1.26.11
+    reachable advisories, 11 in the standard library and one in
+    `go.opentelemetry.io/otel/trace` v1.46.0. The OpenTelemetry fix that clears
+    the last one needs 1.26 too, so the otel modules moved to v1.47.0. On go1.26.11
     `govulncheck ./...` reports none.
   - `NewDockerFromEnv` with `DOCKER_TLS_VERIFY` set and `DOCKER_CERT_PATH` unset
     or empty reads the certificates from `<home>/.docker`, as the docker CLI and

@@ -19,7 +19,8 @@ unreachable-but-flagged daemon advisories (GO-2026-4887, GO-2026-4883).
 The module needs Go 1.26 (`go 1.26.0`, toolchain `go1.26.11`). `govulncheck ./...`
 at `golang.org/x/vuln/cmd/govulncheck@v1.1.4` on go1.26.11 reports no
 vulnerabilities, and the CI runs it on every push. (On go1.25.14 it reported 12
-reachable standard-library advisories, which is why the module moved.)
+reachable advisories, 11 in the standard library and one in
+`go.opentelemetry.io/otel/trace` v1.46.0, which is why the module moved.)
 
 Run everything in a `golang:1.26` container with `GOTOOLCHAIN=local` and
 `GOPRIVATE=github.com/tagwright/*`.
@@ -183,7 +184,9 @@ vulnerabilities.
   real hook and asserts it refuses a push to an external remote that carries the
   name in a file or in a commit message, and lets a push to an on-server remote
   through. That proof lives in the maintainers' private tooling and is not run
-  by this repo's CI.
+  by this repo's CI. Its limits: the blocklist exists only in the maintainers'
+  private tooling, a clone without the hook or a push with `--no-verify` is not
+  scanned, and a remote on a local path counts as private and is not scanned.
 - `test/enforce/check-skip-budget.sh`: no skip in the always-run leg, and at
   most the two engine-absent skips in `runtime/live_helpers_test.go` in the
   integration leg.

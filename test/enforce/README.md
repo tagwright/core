@@ -98,7 +98,10 @@ file the go tool ignores: `testdata/spdx/missing.go` (no header),
 is absent from every public file, is not a committed test here, because a test or
 fixture naming the codename would publish it. It is gated by the pre-push hook
 in the maintainers' private leak-guard tooling, which has its own committed
-negative-fixture test. `docs/TESTING.md` says so.
+negative-fixture test. `docs/TESTING.md` says so. Its limits: the blocklist
+exists only in the maintainers' private tooling, a clone without the hook or a
+push with `--no-verify` is not scanned, and a remote on a local path counts as
+private and is not scanned.
 
 ## The committed data files
 

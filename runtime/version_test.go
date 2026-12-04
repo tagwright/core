@@ -64,7 +64,7 @@ func TestVersionFixturesBothEngines(t *testing.T) {
 	}
 }
 
-// Criterion 12(a): a malformed body, a wrong type, an empty body, a 500 and a
+// Criterion 12(a): a malformed body, a wrong type, an empty body, a 500, a 404 and a
 // dropped connection each fail closed, with a non-nil error and the zero
 // EngineVersion.
 func TestVersionFailsClosed(t *testing.T) {
@@ -86,6 +86,9 @@ func TestVersionFailsClosed(t *testing.T) {
 		{"empty body", func(w http.ResponseWriter, r *http.Request) {}},
 		{"500", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+		}},
+		{"404", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"message":"page not found"}`, http.StatusNotFound)
 		}},
 		{"dropped connection", func(w http.ResponseWriter, r *http.Request) { dropConnection(w) }},
 	}
