@@ -12,7 +12,7 @@
 # Regenerate by hand after a live run: set sha and date to the commit and day
 # of the run, and replace the run lines.
 
-sha: b91c97403def1efbd31c2203aa1cf1c4ae798910
+sha: 5fd913e0316015f91ce1e8fa6556e8fb7d628062
 date: 2026-12-04
 harness: run-docker.sh, run-podman.sh
 
