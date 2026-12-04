@@ -17,7 +17,7 @@ explicitly and recorded here; expect to re-tag core when the client moves. The
 unreachable-but-flagged daemon advisories (GO-2026-4887, GO-2026-4883):
 `govulncheck ./...` in the go1.25 toolchain reports neither.
 
-Run everything in a golang:1.25 container with `GOTOOLCHAIN=local` and
+Run everything in a golang:1.26 container with `GOTOOLCHAIN=local` and
 `GOPRIVATE=github.com/tagwright/*`.
 
 ## Docker

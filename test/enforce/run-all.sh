@@ -6,7 +6,7 @@
 # pass/fail. Runs all of them even if an earlier one fails, so one CI run
 # surfaces every problem at once. The Go-dependent checks (coverage, deadcode)
 # need the toolchain; the text checks do not, but running them all together in
-# golang:1.25 is simplest.
+# golang:1.26 is simplest.
 #
 # Two kinds of step:
 #

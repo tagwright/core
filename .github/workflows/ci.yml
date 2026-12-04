@@ -24,7 +24,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25.14'
+          go-version: '1.26.11'
 
       - name: Build
         run: go build ./...
@@ -55,7 +55,6 @@ jobs:
       - name: Enforceability checks
         run: test/enforce/run-all.sh
 
-      # Pinned to v1.1.4: @latest requires go 1.26, which the 1.25 line cannot
-      # build. Fails on any reachable advisory.
+      # Pinned to v1.1.4: it crashes on go1.27. Fails on any reachable advisory.
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...

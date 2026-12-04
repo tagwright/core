@@ -23,7 +23,7 @@
 # Runs untagged, the always-run leg: coverage is what `go test ./...` proves,
 # not what the live tests add.
 #
-# Needs the Go toolchain and the module cache; runs in the repo golang:1.25.
+# Needs the Go toolchain and the module cache; runs in the repo golang:1.26.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

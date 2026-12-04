@@ -11,11 +11,11 @@ need one, and they run on the self-hosted leg
 (`.github/workflows/ci-selfhosted.yml`) through `test/integration/run-docker.sh`
 and `run-podman.sh`.
 
-Run them all locally the way CI does, in a `golang:1.25` container (there is no
+Run them all locally the way CI does, in a `golang:1.26` container (there is no
 host Go):
 
     docker run --rm -v "$PWD":/w -v core-gomodcache:/go/pkg/mod -w /w \
-      -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false golang:1.25 \
+      -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false golang:1.26 \
       sh -c 'test/enforce/run-all.sh'
 
 `run-all.sh` runs every check below on the tree, which must pass, and runs each

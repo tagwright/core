@@ -33,12 +33,12 @@
 # The Standard names the one blind spot: a helper reached only by its own unit
 # test and never by any exported path is invisible to the test root.
 #
-# Needs the Go toolchain and network for the pinned tool; runs in golang:1.25.
+# Needs the Go toolchain and network for the pinned tool; runs in golang:1.26.
 set -euo pipefail
 
 # Pin the analyzer version. Bump deliberately, never float, so a toolchain or
 # analyzer change is a reviewed edit and not a silent behavior shift. One
-# analyzer pin suite-wide (v0.38.0 needs Go >= 1.24; core's go.mod is 1.25).
+# analyzer pin suite-wide (v0.38.0 needs Go >= 1.24; core's go.mod is 1.26).
 DEADCODE_VERSION="v0.38.0"
 
 here="$(cd "$(dirname "$0")" && pwd)"
