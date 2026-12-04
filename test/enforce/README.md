@@ -95,9 +95,10 @@ every `*.go` and `*.sh` file outside `testdata/`. Negative fixtures, each a `.go
 file the go tool ignores: `testdata/spdx/missing.go` (no header),
 `testdata/spdx/late.go` (the header past line five) and `testdata/spdx/wrongid.go`
 (another license). The other half of the invariant, that the internal codename
-is absent from every public file, is not a committed test, because a test or
-fixture naming the codename would publish it. `docs/TESTING.md` labels that half
-`untested`.
+is absent from every public file, is not a committed test here, because a test or
+fixture naming the codename would publish it. It is gated by the pre-push hook
+in the maintainers' private leak-guard tooling, which has its own committed
+negative-fixture test. `docs/TESTING.md` says so.
 
 ## The committed data files
 

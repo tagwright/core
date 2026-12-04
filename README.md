@@ -47,17 +47,54 @@ capability it wants:
   find and sweep orphans after a crash. The caller owns teardown, not core.
   Both the Docker and Podman adapters satisfy it. This is the surface
   ballast's `ballast verify` command drives.
-- `StatsReader`: `Stats(ctx, id)` returns one resource sample taken at once
-  (CPU time, memory usage and limit, per-interface network bytes, block I/O),
-  raw, with no percentages computed. Both adapters satisfy it. A container that
-  is not running gives a zero `Stats` and a nil error on both engines, so treat
-  an all-zero sample as no sample. Podman reports no `Memory.Stats` map, so it is
-  nil there, and its empty block I/O array maps to a nil `BlockIO`.
+- `StatsReader` (v0.10.0): `Stats(ctx, id)` returns one resource sample taken at
+  once (CPU time, memory usage and limit, per-interface network bytes, block I/O),
+  raw, with no percentages computed. Both adapters satisfy it. The request is a
+  one-shot, so there is no `precpu` to diff against: a CPU percentage is your
+  delta between two of your own samples. A zero `CPU.SystemUsage` means the
+  engine reported none, so treat that sample as missing, and an `OnlineCPUs` of 0
+  means absent (fall back to `len(PercpuUsage)`, then 1). A container that is
+  not running gives a zero `Stats` and a nil error on both engines, so treat an
+  all-zero sample as no sample.
+- `VersionReader` (v0.10.0): `Version(ctx)` returns the engine's version and API
+  version as an `EngineVersion`. A successful call is the reachability probe, so
+  there is no separate ping. Both adapters satisfy it.
+
+Both are asserted the same way as the capabilities above
+(`rt.(runtime.StatsReader)`, `rt.(runtime.VersionReader)`).
+
+Other v0.10.0 additions that are not capabilities:
+
+- `runtime.IsNotFound(err)` is true for an engine answer that the thing does not
+  exist (HTTP 404), so a caller that listed containers can skip one that went
+  away before its `Inspect`, and still fail on any other error. It is false for
+  an unreachable socket and for a context deadline.
+- `ExecSpec.CombinedOutput`: when true, standard error is interleaved into
+  `Stdout` in arrival order and the error `Wait` returns carries no stderr text.
+  False, the default, behaves as before.
+- `NewDockerFromEnv()` builds a Docker adapter from `DOCKER_HOST`,
+  `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` and `DOCKER_API_VERSION`, read once at
+  construction, and returns a configuration error then rather than on first use.
+  It is the way to reach a TCP or TLS engine. See [docs/SECURITY.md](docs/SECURITY.md)
+  for what that widens.
+- `runtimetest.Runtime` satisfies `StatsReader` and `VersionReader`, with
+  `ContainerStats` and `EngineVersion` for sample data, a `Faults` knob per
+  operation (`List`, `Inspect`, `Stats`, `Version`, `Exec` and the rest), and
+  `ExecResult.Block` to hold an exec open.
 
 ## Normalized types
 
 - `Container`: id, name, state, labels, mounts, compose project and service,
-  image, log driver, env, health, and `Networks`.
+  image, log driver, env, health, and `Networks`. Inspect also fills `HealthLog`
+  (the engine's probe log, oldest first, as `HealthProbe` entries of start, end,
+  exit code and raw output), `StartedAt` (the zero `time.Time` for a container
+  that never ran), `StateError` (the raw `State.Error`) and `AutoRemove`.
+- `Stats`: one sample, as `Read` time, `CPU` (`CPUStats`: total and system usage,
+  online CPUs, per-CPU usage), `Memory` (`MemoryStats`: usage, limit and the
+  engine's stats map), `Networks` (`NetworkIO` per interface) and `BlockIO`
+  (`BlockIOEntry` values). A field the engine did not report is zero, or nil for
+  a map or slice.
+- `EngineVersion`: the engine's `Version` and `APIVersion`.
 - `ContainerNetwork`: one network a container is attached to, and the IP
   addresses it holds on that network.
 - `Network`: a network's name, id, driver, internal flag, subnet CIDRs, and
@@ -66,6 +103,51 @@ capability it wants:
 
 ## Versions
 
+- v0.10.0: lifecycle, health and stats reads, and a minimum Go of 1.26. Every
+  addition is additive: `Runtime`, `NetworkInspector`, `Provisioner`, every v0.9.0
+  type, field and function signature, and `NewDocker`/`NewPodman` are unchanged,
+  and `go doc -all` against v0.9.0 shows only additions plus doc-comment edits.
+  - Added: `Container.HealthLog`, `StartedAt`, `StateError` and `AutoRemove`, the
+    `HealthProbe` type, the `StatsReader` and `VersionReader` capabilities with
+    the `Stats`, `CPUStats`, `MemoryStats`, `NetworkIO`, `BlockIOEntry` and
+    `EngineVersion` types, `ExecSpec.CombinedOutput`, `IsNotFound`,
+    `NewDockerFromEnv`, and the matching `runtimetest` fakes and fault knobs.
+  - Go 1.26 is the minimum for consumers (`go 1.26.0`, toolchain `go1.26.11`).
+    Go 1.25 is out of support, and `govulncheck` on go1.25.14 reported 12
+    reachable standard-library advisories. The OpenTelemetry fix that clears the
+    rest needs 1.26 too, so the otel modules moved to v1.47.0. On go1.26.11
+    `govulncheck ./...` reports none.
+  - `NewDockerFromEnv` with `DOCKER_TLS_VERIFY` set and `DOCKER_CERT_PATH` unset
+    or empty reads the certificates from `<home>/.docker`, as the docker CLI and
+    docker-py do. The moby client alone would configure no TLS there and connect
+    over plain HTTP. If the home directory is unknown or `ca.pem`, `cert.pem` or
+    `key.pem` is missing, construction fails and names the path. It never falls
+    back to plain HTTP. `DOCKER_CERT_PATH` without `DOCKER_TLS_VERIFY` still
+    presents the client certificate without verifying the server.
+  - Stopped containers: `Stats` on a container that is not running returns a zero
+    `Stats` and a nil error on both engines. Docker answers with a zeroed sample
+    and Podman with an error body on a 200, and core makes them the same, so an
+    all-zero sample means no sample. A container that does not exist is an error
+    for which `IsNotFound` is true.
+  - Engine differences a consumer needs to know:
+    - Health before the first probe: a container with a healthcheck reads
+      `Health` `starting` with a nil `HealthLog` on both engines (Docker sends
+      `Log: []`, Podman `Log: null`). `starting` with no log is not the absence
+      of a healthcheck.
+    - `Memory.Limit` for a container with no limit is the host's memory on Docker
+      and is capped at the host's MemTotal on Podman. It is never 0.
+    - `Memory.Stats` is nil on Podman, so a working-set figure built from usage
+      minus page cache is not available there.
+    - `BlockIO` is nil when the engine reports no entries. Podman reported none
+      in the test harness, even after a write.
+    - `CPU.SystemUsage` scales differently per engine, and in a nested Podman it
+      was about 1.5e9 against about 2e16 on the Docker engine around it, so a CPU
+      percentage from Podman's deltas may not reflect the host's share.
+    - `Container.ExitCode` is 0 when the engine omits it, so pair it with
+      `State` `exited` and `StartedAt`.
+    - With `CombinedOutput`, read `Stdout` to completion before `Wait`. `Wait`
+      does not return on context cancellation, so bound a check with your own
+      timer.
 - v0.9.0: moby client migration. The Engine API client moves off the frozen
   `github.com/docker/docker v28.5.2+incompatible` monolith onto the split-out
   `github.com/moby/moby/client v0.6.0` and `github.com/moby/moby/api v1.56.0`
@@ -110,8 +192,11 @@ capability it wants:
 ## Testing
 
 Coverage is documented honestly in [docs/TESTING.md](docs/TESTING.md), broken
-down by capability and by engine: what is proven against a live socket, what is
-compile-verified only, and what is still untested against a real Podman host.
+down by level and by engine: what is proven, what is compile-only, and what is
+untested. Both engines' live tests run in CI against throwaway engines, and
+[test/integration/run-docker.sh](test/integration/run-docker.sh) and
+[test/integration/run-podman.sh](test/integration/run-podman.sh) reproduce them
+locally.
 
 The security posture, and what a consumer is granting when it hands core a
 runtime socket, is written up in [docs/SECURITY.md](docs/SECURITY.md).

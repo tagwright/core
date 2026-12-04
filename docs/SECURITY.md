@@ -23,7 +23,8 @@ it lives with the consumer, not here.
 
 core itself holds nothing sensitive. It stores no secrets and no key material,
 keeps no datastore, and makes no network calls of its own. Its only outbound
-traffic is the runtime API over the socket the consumer points it at, and its
+traffic is the runtime API over the socket (or, with `NewDockerFromEnv`, the
+host) the consumer points it at, and its
 only non-stdlib dependency is the moby Engine API client.
 
 A few boundaries are the consumer's to hold, not core's:
@@ -40,6 +41,35 @@ A few boundaries are the consumer's to hold, not core's:
 None of this is a residual to apologize for. A runtime-abstraction library that
 talks to a socket has exactly this surface, and the honest posture is to name
 the socket grant as the boundary and stop there.
+
+## NewDockerFromEnv and the environment
+
+`NewDockerFromEnv` builds a Docker adapter from the environment, the way the
+docker CLI does. That widens what a consumer can point core at: `DOCKER_HOST`
+can name a TCP or TLS host, not only a local socket, so the grant described
+above can be a remote machine's. The same rule holds, and the decision to point
+core at it stays with the consumer and its operator.
+
+core does not set these variables and does not override the moby client's
+reading of them. It reads `DOCKER_HOST`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`
+and `DOCKER_API_VERSION` once, at construction.
+
+- Operators who set `DOCKER_CERT_PATH` must also set `DOCKER_TLS_VERIFY=1` to
+  get server verification. With `DOCKER_CERT_PATH` alone the client presents its
+  certificate but does not verify the server, which is how the moby client
+  behaves and is kept as is.
+- When `DOCKER_TLS_VERIFY` is set and non-empty and `DOCKER_CERT_PATH` is unset
+  or empty, `NewDockerFromEnv` uses `<home>/.docker` for `ca.pem`, `cert.pem` and
+  `key.pem`, as the docker CLI and docker-py do. The moby client alone would
+  configure no TLS in that case and connect over plain HTTP. Construction fails
+  if the home directory is unknown or any of the three files is missing there,
+  and it never falls through to plain HTTP. The error reads
+  `runtime/docker: new client from environment: DOCKER_TLS_VERIFY is set but
+  DOCKER_CERT_PATH is not, and the default certificate path <dir> is unusable
+  (set DOCKER_CERT_PATH): <cause>`.
+- `DOCKER_API_VERSION` pins the API version and turns negotiation off.
+
+`NewDocker` and `NewPodman` read none of this and behave as they always did.
 
 ## Engine API client and its dependency posture
 
@@ -60,8 +90,8 @@ reachable in core (which runs no daemon, installs no plugins, and configures no
 authorization plugins). They read "Fixed in: N/A" only because the fix went to
 the split-out modules rather than the frozen one, so a scanner flagged any import
 of `docker/docker` regardless. Moving to the maintained client modules drops the
-dependency and the findings outright: `govulncheck ./...` in the go1.25 toolchain
-now reports neither.
+dependency and the findings outright: `govulncheck ./...` on go1.26 now
+reports neither.
 
 ## Supported API-version floor
 
