@@ -214,7 +214,7 @@ itest_podman_up() {
     --entrypoint sh \
     "$CORE_ITEST_PODMAN_IMAGE" \
     -c "$CORE_ITEST_PODMAN_START" >/dev/null
-  itest_wait "podman service in $CORE_ITEST_PODMAN" 90 \
+  itest_wait "podman service in $CORE_ITEST_PODMAN" 180 \
     docker exec "$CORE_ITEST_PODMAN" podman --url unix:///run/podman/podman.sock version
 }
 
