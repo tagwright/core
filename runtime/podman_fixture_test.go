@@ -81,8 +81,8 @@ func TestPodmanFixtureContainerInspect(t *testing.T) {
 	if !reflect.DeepEqual(nets[0].IPs, wantIPs) {
 		t.Fatalf("container network IPs = %v, want %v (v4 then v6)", nets[0].IPs, wantIPs)
 	}
-	if nets[0].Name != "homelab_default" {
-		t.Fatalf("container network name = %q, want %q", nets[0].Name, "homelab_default")
+	if nets[0].Name != "app_default" {
+		t.Fatalf("container network name = %q, want %q", nets[0].Name, "app_default")
 	}
 }
 
@@ -109,7 +109,7 @@ func TestPodmanFixtureContainerList(t *testing.T) {
 
 	// The v4-only endpoint (GlobalIPv6Address "") must carry exactly its v4
 	// address: the empty v6 decodes to the zero Addr and is skipped.
-	web := byName["/homelab-web"]
+	web := byName["/app-web"]
 	if web.NetworkSettings == nil {
 		t.Fatal("web summary decoded with nil NetworkSettings")
 	}
@@ -125,8 +125,8 @@ func TestPodmanFixtureContainerList(t *testing.T) {
 	gotMount := mapMountPoint(web.Mounts[0])
 	wantMount := Mount{
 		Type:        MountVolume,
-		Name:        "homelab_webdata",
-		Source:      "/var/lib/containers/storage/volumes/homelab_webdata/_data",
+		Name:        "app_webdata",
+		Source:      "/var/lib/containers/storage/volumes/app_webdata/_data",
 		Destination: "/usr/share/nginx/html",
 		ReadOnly:    false,
 	}
@@ -135,7 +135,7 @@ func TestPodmanFixtureContainerList(t *testing.T) {
 	}
 
 	// The db endpoint carries both v4 and v6.
-	db := byName["/homelab-db"]
+	db := byName["/app-db"]
 	dbNets := mapContainerNetworks(db.NetworkSettings.Networks)
 	wantDBIPs := []netip.Addr{netip.MustParseAddr("10.89.0.5"), netip.MustParseAddr("fd00:89::5")}
 	if len(dbNets) != 1 || !reflect.DeepEqual(dbNets[0].IPs, wantDBIPs) {
@@ -161,23 +161,23 @@ func TestPodmanFixtureNetworksList(t *testing.T) {
 		byName[s.Name] = mapNetworkSummary(s)
 	}
 
-	def := byName["homelab_default"]
+	def := byName["app_default"]
 	wantSubnets := []netip.Prefix{
 		netip.MustParsePrefix("10.89.0.0/24"),
 		netip.MustParsePrefix("fd00:89::/64"),
 	}
 	if !reflect.DeepEqual(def.Subnets, wantSubnets) {
-		t.Fatalf("homelab_default subnets = %v, want %v (v4 then v6, from netip.Prefix)", def.Subnets, wantSubnets)
+		t.Fatalf("app_default subnets = %v, want %v (v4 then v6, from netip.Prefix)", def.Subnets, wantSubnets)
 	}
 	if def.Internal {
-		t.Fatalf("homelab_default Internal = true, want false")
+		t.Fatalf("app_default Internal = true, want false")
 	}
 
-	iso := byName["homelab_isolated"]
+	iso := byName["app_isolated"]
 	if !iso.Internal {
-		t.Fatalf("homelab_isolated Internal = false, want true (isolation is a compliance fact)")
+		t.Fatalf("app_isolated Internal = false, want true (isolation is a compliance fact)")
 	}
 	if !reflect.DeepEqual(iso.Subnets, []netip.Prefix{netip.MustParsePrefix("10.89.1.0/24")}) {
-		t.Fatalf("homelab_isolated subnets = %v, want a single 10.89.1.0/24", iso.Subnets)
+		t.Fatalf("app_isolated subnets = %v, want a single 10.89.1.0/24", iso.Subnets)
 	}
 }

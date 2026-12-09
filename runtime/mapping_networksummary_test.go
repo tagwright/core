@@ -17,8 +17,6 @@ import (
 // so a mapping that dropped or flipped it would silently certify an exposed
 // network as isolated. The flag and the subnet parsing are locked here by
 // invariant.
-//
-// Closes Vikunja #650 (network-summary half).
 
 // TestMapNetworkSummaryInternalFlag proves the Internal flag is carried
 // faithfully in both directions. This is the isolation fact, so both an

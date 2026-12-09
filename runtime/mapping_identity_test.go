@@ -10,8 +10,6 @@ import "testing"
 // that identity. A misread would attribute a container to the wrong service,
 // so both the Docker mapping and the Podman precedence-plus-fallback mapping
 // are locked here by invariant.
-//
-// Closes Vikunja #650 (compose-identity half).
 
 // TestDockerComposeIdentity proves the Docker mapping reads exactly the
 // com.docker.compose.* pair and nothing else. A container with neither label
@@ -29,10 +27,10 @@ func TestDockerComposeIdentity(t *testing.T) {
 		{
 			name: "both present",
 			labels: map[string]string{
-				composeProjectLabel: "homelab",
+				composeProjectLabel: "app",
 				composeServiceLabel: "postgres",
 			},
-			wantProject: "homelab",
+			wantProject: "app",
 			wantService: "postgres",
 		},
 		{
@@ -49,8 +47,8 @@ func TestDockerComposeIdentity(t *testing.T) {
 		},
 		{
 			name:        "only project present",
-			labels:      map[string]string{composeProjectLabel: "homelab"},
-			wantProject: "homelab",
+			labels:      map[string]string{composeProjectLabel: "app"},
+			wantProject: "app",
 			wantService: "",
 		},
 		{

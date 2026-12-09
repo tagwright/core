@@ -16,8 +16,6 @@ import (
 // reported writable, a lost source path) sends a data-critical action at the
 // wrong target rather than raising an error, so the mapping is locked here by
 // invariant over the input space rather than by one happy-path example.
-//
-// Closes Vikunja #511.
 
 // TestMapMountPointType proves the Type mapping across every mount kind the
 // engine reports, including the load-bearing default: mapMountPoint treats

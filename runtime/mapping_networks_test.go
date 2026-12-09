@@ -16,8 +16,6 @@ import (
 // that set. A dropped attachment would hide a network a container really sits
 // on, so the mapping is locked here by invariant: every non-nil attachment
 // appears, the order is deterministic, and the empty case is nil.
-//
-// Closes Vikunja #512.
 
 // TestMapContainerNetworksEmpty proves both the nil map and the empty map map
 // to a nil slice, which is the shape List and Inspect store on a container
